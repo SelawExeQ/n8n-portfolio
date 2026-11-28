@@ -1,0 +1,205 @@
+{
+  "name": "01b - CoolBreeze Demo Lead Form",
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  },
+  "connections": {
+    "CoolBreeze Booking Form": {
+      "main": [
+        [
+          {
+            "node": "Build Lead Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Lead Payload": {
+      "main": [
+        [
+          {
+            "node": "Send to Speed-to-Lead Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "id": "654cafe5-b0a5-4eee-b1af-f4c244b67b45",
+      "name": "CoolBreeze Booking Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "authentication": "none",
+        "formTitle": "CoolBreeze Aircon Services – Book a Technician",
+        "formDescription": "Cebu aircon cleaning, repair and installation. We reply within minutes.<br><br><b>DEMO ONLY:</b> this is a portfolio project. Please use fictional names and numbers, not real personal data.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Full name",
+              "fieldName": "name",
+              "fieldType": "text",
+              "placeholder": "e.g. Juan Dela Cruz",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Mobile number",
+              "fieldName": "phone",
+              "fieldType": "text",
+              "placeholder": "e.g. 0917 123 4567"
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldName": "email",
+              "fieldType": "email",
+              "placeholder": "e.g. juan@example.com"
+            },
+            {
+              "fieldLabel": "City",
+              "fieldName": "city",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Cebu City"
+                  },
+                  {
+                    "option": "Mandaue"
+                  },
+                  {
+                    "option": "Lapu-Lapu"
+                  },
+                  {
+                    "option": "Talisay"
+                  },
+                  {
+                    "option": "Other"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Service needed",
+              "fieldName": "service_requested",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Cleaning"
+                  },
+                  {
+                    "option": "Repair"
+                  },
+                  {
+                    "option": "Installation"
+                  },
+                  {
+                    "option": "Check-up"
+                  },
+                  {
+                    "option": "Relocation"
+                  },
+                  {
+                    "option": "Not sure"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Tell us what is happening",
+              "fieldName": "message",
+              "fieldType": "textarea",
+              "placeholder": "English or Bisaya is fine"
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Send request",
+          "path": "coolbreeze-booking",
+          "ignoreBots": true,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Salamat! Your request was received. The CoolBreeze team will contact you shortly."
+            }
+          },
+          "customCss": ":root{--color-background:#0b1220;--color-card-bg:#111a2e;--color-card-border:#1f2a44;--color-header:#e6edf7;--color-label:#c7d2e4;--color-description:#9fb0c8;--color-input-bg:#0b1220;--color-input-border:#2a3a5c;--color-input-text:#e6edf7;--color-submit-btn-bg:#14b8a6;--color-submit-btn-text:#04131a;--color-focus-border:#14b8a6;}"
+        }
+      },
+      "webhookId": "1d3b2ee0-b1e4-4bd3-9c7d-f79f380410a5"
+    },
+    {
+      "id": "ced71ea6-1a60-475d-b55c-02f671242b2d",
+      "name": "Build Lead Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Form answers -> the same JSON a website would POST to the engine\nfunction pick(a, b) { var v = $json[a]; if (v === undefined) v = $json[b]; return v === undefined || v === null ? '' : String(v).trim(); }\nvar service = pick('service_requested', 'Service needed');\nreturn {\n  source: 'website_form',\n  name: pick('name', 'Full name'),\n  phone: pick('phone', 'Mobile number'),\n  email: pick('email', 'Email'),\n  city: pick('city', 'City'),\n  service_requested: service === 'Not sure' ? '' : service.toLowerCase(),\n  message: pick('message', 'Tell us what is happening')\n};"
+      }
+    },
+    {
+      "id": "5665052d-ba51-4dee-90d3-c6e0862aa77e",
+      "name": "Send to Speed-to-Lead Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/coolbreeze/lead",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "CoolBreeze Webhook Secret"
+        }
+      }
+    },
+    {
+      "id": "de04604e-35a2-4bd2-9158-ed775fdbe8e0",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## Demo front door\nPublic n8n form → engine webhook.\nThe secret header lives in the **CoolBreeze Webhook Secret** credential, never in the page.\nIf the engine call fails 3×, this run fails → **00 - Global Error Handler** alerts the owner.",
+        "color": 5,
+        "width": 608,
+        "height": 224
+      }
+    }
+  ]
+}

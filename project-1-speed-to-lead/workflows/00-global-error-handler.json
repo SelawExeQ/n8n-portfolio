@@ -1,0 +1,289 @@
+{
+  "name": "00 - Global Error Handler",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "connections": {
+    "On Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Build Error Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Record": {
+      "main": [
+        [
+          {
+            "node": "Write to error_log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write to error_log": {
+      "main": [
+        [
+          {
+            "node": "Alert Owner (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test: Simulate Error": {
+      "main": [
+        [
+          {
+            "node": "Fake Error Payload (test only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fake Error Payload (test only)": {
+      "main": [
+        [
+          {
+            "node": "Build Error Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "id": "0e55f57c-d4c9-4881-b0d2-f96f3a4dae9d",
+      "name": "On Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0e24848c-0199-4b38-b73a-8072674e9d7f",
+      "name": "Build Error Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Works for both error shapes: execution errors and trigger errors\nconst e = $json;\nconst exec = e.execution || {};\nconst trig = e.trigger || {};\nconst wf = e.workflow || {};\nconst err = exec.error || trig.error || {};\nconst message = String(err.message || 'Unknown error').slice(0, 500);\nconst nodeName = exec.lastNodeExecuted || (err.node && err.node.name) || '';\nconst now = $now.setZone('Asia/Manila');\nconst isTest = e.is_test === true;\nfunction esc(v) { return String(v || '').split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;'); }\n\nconst lines = [\n  (isTest ? '🧪 <b>TEST error alert</b>' : '🔴 <b>Workflow error</b>'),\n  'Workflow: ' + esc(wf.name),\n  'Node: ' + esc(nodeName || '(trigger)'),\n  'Error: ' + esc(message.slice(0, 300)),\n  'Time: ' + now.toFormat('yyyy-MM-dd HH:mm') + ' (Manila)'\n];\nif (exec.url) lines.push('<a href=\"' + esc(exec.url) + '\">Open execution</a>');\n\nreturn { json: {\n  error_id: 'ERR-' + now.toFormat('yyyyMMdd-HHmmss') + '-' + (exec.id || 'trigger'),\n  timestamp: now.toISO(),\n  workflow: wf.name || '',\n  node: nodeName,\n  error_message: (isTest ? '[TEST] ' : '') + message,\n  execution_url: exec.url || '',\n  lead_id: '',\n  resolved: isTest ? 'yes (test)' : 'no',\n  alert_text: lines.join('\\n')\n} };"
+      }
+    },
+    {
+      "id": "853cf938-d829-4190-9bd6-f598e2cf8c1e",
+      "name": "Write to error_log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "authentication": "oAuth2",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "error_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "error_id": "={{ $(\"Build Error Record\").item.json.error_id }}",
+            "timestamp": "={{ $(\"Build Error Record\").item.json.timestamp }}",
+            "workflow": "={{ $(\"Build Error Record\").item.json.workflow }}",
+            "node": "={{ $(\"Build Error Record\").item.json.node }}",
+            "error_message": "={{ $(\"Build Error Record\").item.json.error_message }}",
+            "execution_url": "={{ $(\"Build Error Record\").item.json.execution_url }}",
+            "lead_id": "={{ $(\"Build Error Record\").item.json.lead_id }}",
+            "resolved": "={{ $(\"Build Error Record\").item.json.resolved }}"
+          },
+          "schema": [
+            {
+              "id": "error_id",
+              "displayName": "error_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "node",
+              "displayName": "node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_url",
+              "displayName": "execution_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resolved",
+              "displayName": "resolved",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "2fbd959f-ce51-4aea-96f8-c5063d18a1b1",
+      "name": "Alert Owner (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $(\"Build Error Record\").item.json.alert_text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "webhookId": "503b88ce-2f0a-4b18-a1a1-060afa3392db",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - CoolBreeze Bot"
+        }
+      }
+    },
+    {
+      "id": "1bb2bfb4-f1b6-40bb-9b7f-173db0f6a4b0",
+      "name": "Test: Simulate Error",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "baeb0205-3939-482a-bc28-f1ce666cf972",
+      "name": "Fake Error Payload (test only)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Same shape as the Error Trigger output, so we can test without breaking a real workflow\nreturn [{ json: {\n  is_test: true,\n  execution: {\n    id: 'TEST',\n    url: 'https://YOUR-INSTANCE.app.n8n.cloud/workflow/ENGINE_WORKFLOW_ID/executions',\n    error: { message: 'Simulated: Google Sheets API quota exceeded (429 Too Many Requests)' },\n    lastNodeExecuted: 'Save Lead to Sheet',\n    mode: 'webhook'\n  },\n  workflow: { id: 'ENGINE_WORKFLOW_ID', name: '01 - CoolBreeze Speed-to-Lead Engine' }\n} }];"
+      }
+    },
+    {
+      "id": "1a347844-1163-4563-8097-18519c1f3c43",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## Global Error Handler\nAny workflow that picks this as its **Error Workflow** (Workflow Settings) sends failures here.\n\n1. Write a row to **error_log** (resolved = no)\n2. Telegram alert with a link to the failed execution\n\nBoth steps use **On Error = Continue**, so a broken alert never hides the log row.\n\n**Note:** error workflows only fire for **production** (published) executions, not manual tests. Use **Test: Simulate Error** to try it.",
+        "color": 3,
+        "width": 1056,
+        "height": 416
+      }
+    }
+  ]
+}
