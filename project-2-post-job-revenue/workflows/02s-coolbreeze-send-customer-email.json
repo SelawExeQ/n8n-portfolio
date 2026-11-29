@@ -1,0 +1,436 @@
+{
+  "name": "02s - CoolBreeze Send Customer Email (sub-workflow)",
+  "nodes": [
+    {
+      "id": "9ae50323-42c3-46f0-8c0e-f6a2bdb2d4a1",
+      "name": "Sticky Note 5178e72f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        608,
+        192
+      ],
+      "parameters": {
+        "content": "## 02s – Send Customer Email (sub-workflow)\nCalled by every Project #2 workflow.\n**TEST_MODE lives here only** → flip it once, all emails change.\nInput fields: to_email, subject, html_body, job_id, email_type (+ optional binary `data` = PDF).\nLogs every send to run_log.",
+        "color": 5
+      }
+    },
+    {
+      "id": "ad2d5e23-af19-40a9-86e5-c68640424eb7",
+      "name": "Email Request",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "9e42b8ec-ea38-46f4-92da-521dd47d8439",
+      "name": "Get Test Inbox (Gmail profile)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "71d0aeb3-981f-41fd-94c7-00b31bf257d6",
+      "name": "Apply TEST_MODE + Build Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// ONE place that decides who really receives customer emails.\n// TEST_MODE = true  -> every email goes to the Gmail credential's own inbox (Kel), never to customers.\nconst TEST_MODE = true;\nconst req = $('Email Request').item;\nconst r = req.json;\nconst errors = [];\nif (!r.to_email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(r.to_email))) errors.push('to_email missing/invalid');\nif (!r.subject) errors.push('subject missing');\nif (!r.html_body) errors.push('html_body missing');\nif (errors.length) throw new Error('02s Send Customer Email: ' + errors.join('; '));\nconst testInbox = $('Get Test Inbox (Gmail profile)').item.json.emailAddress;\nconst recipient = TEST_MODE ? testInbox : String(r.to_email).trim().toLowerCase();\nconst subject = (TEST_MODE ? '[TEST to ' + r.to_email + '] ' : '') + r.subject;\nconst footer = TEST_MODE ? '<hr><p style=\"color:#888;font-size:12px\">TEST MODE: in production this email goes to ' + String(r.to_email).replace(/</g,'&lt;') + '</p>' : '';\nconst hasAttachment = !!(req.binary && req.binary.data);\nreturn { json: { test_mode: TEST_MODE, recipient, intended_to: r.to_email, subject, html: r.html_body + footer, job_id: r.job_id || '', email_type: r.email_type || 'other', has_attachment: hasAttachment }, binary: req.binary };"
+      }
+    },
+    {
+      "id": "a1ee72e3-0a81-4d83-9827-7a3694c68800",
+      "name": "Has PDF Attachment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.has_attachment }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "9edc61de-cc43-4123-aafe-99b88046bf78",
+      "name": "Send Email + PDF",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "authentication": "oAuth2",
+        "sendTo": "={{ $json.recipient }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "CoolBreeze Aircon Services",
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "webhookId": "21b78f3b-8c5d-4558-8b90-86f03ac7fa0d",
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "7dea7d55-e0e0-4c1a-bdb5-6e25bf4fcec6",
+      "name": "Log Email Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "run_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ \"RUN-\" + $execution.id + \"-email-\" + $('Apply TEST_MODE + Build Email').item.json.email_type }}",
+            "timestamp": "={{ $now.setZone(\"Asia/Manila\").toISO() }}",
+            "workflow": "={{ $workflow.name }}",
+            "execution_id": "={{ $execution.id }}",
+            "job_id": "={{ $('Apply TEST_MODE + Build Email').item.json.job_id }}",
+            "event": "={{ 'email_sent_' + $('Apply TEST_MODE + Build Email').item.json.email_type }}",
+            "status": "success",
+            "duration_ms": "",
+            "details": "={{ 'to=' + $('Apply TEST_MODE + Build Email').item.json.recipient + (($('Apply TEST_MODE + Build Email').item.json.test_mode) ? ' (TEST_MODE, intended ' + $('Apply TEST_MODE + Build Email').item.json.intended_to + ')' : '') + '; gmail_id=' + $json.id + '; pdf=' + $('Apply TEST_MODE + Build Email').item.json.has_attachment }}"
+          },
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_id",
+              "displayName": "job_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "55f7213b-032f-4420-a61c-23bcfab77036",
+      "name": "Return Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1344,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "email_ok",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "r2",
+              "name": "sent_to",
+              "value": "={{ $('Apply TEST_MODE + Build Email').item.json.recipient }}",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "test_mode",
+              "value": "={{ $('Apply TEST_MODE + Build Email').item.json.test_mode }}",
+              "type": "boolean"
+            },
+            {
+              "id": "r4",
+              "name": "email_type",
+              "value": "={{ $('Apply TEST_MODE + Build Email').item.json.email_type }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "90b9bea5-7964-4d9c-b901-a779be7fb7ed",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "authentication": "oAuth2",
+        "sendTo": "={{ $json.recipient }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "CoolBreeze Aircon Services"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "webhookId": "ef4e9126-f3a3-406d-8859-5659d7609470",
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Email Request": {
+      "main": [
+        [
+          {
+            "node": "Get Test Inbox (Gmail profile)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Test Inbox (Gmail profile)": {
+      "main": [
+        [
+          {
+            "node": "Apply TEST_MODE + Build Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply TEST_MODE + Build Email": {
+      "main": [
+        [
+          {
+            "node": "Has PDF Attachment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has PDF Attachment?": {
+      "main": [
+        [
+          {
+            "node": "Send Email + PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email + PDF": {
+      "main": [
+        [
+          {
+            "node": "Log Email Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Email Sent": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Log Email Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

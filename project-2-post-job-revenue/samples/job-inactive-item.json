@@ -1,0 +1,8 @@
+{
+  "job_id": "JOB-20261128-102",
+  "service_date": "2026-11-28",
+  "technician": "Rex",
+  "customer": { "name": "Paolo Dizon", "email": "paolo.dizon@example.com", "phone": "0918 234 5678", "city": "Cebu City" },
+  "items": [ { "item_code": "CLEAN-OLD", "qty": 1 }, { "item_code": "FREE-STUFF", "qty": 1 } ],
+  "discount_php": 0
+}
