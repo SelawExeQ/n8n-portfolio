@@ -1,0 +1,456 @@
+{
+  "name": "02d - CoolBreeze Weekly Revenue Report",
+  "nodes": [
+    {
+      "id": "ae72afd3-e28b-4b8e-a894-f500a12ec4ed",
+      "name": "Sticky Note f029aa56",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        192
+      ],
+      "parameters": {
+        "content": "## 02d · Weekly revenue report\nReads jobs, feedback and campaign_log. Plain Code math, no AI, so every number can be checked in the sheet.\nSchedule (Monday 8 AM) only runs after publishing.",
+        "color": 4
+      }
+    },
+    {
+      "id": "77f0d871-1dc2-46bf-aba5-7ce4228dee9b",
+      "name": "Run Report Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "82e5b54a-6ceb-42de-b3ee-f58f34050c02",
+      "name": "Report Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "PERIOD_DAYS",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "r2",
+              "name": "PAYMENT_TERMS_DAYS",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "r3",
+              "name": "OWNER_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7fb8e33a-7fdf-4cb4-b34c-c48618f40a8c",
+      "name": "Read Jobs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "jobs"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "3b4a297c-ff20-4636-b74b-00e2dde7f942",
+      "name": "Read Feedback",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "feedback"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "e7ca807b-3774-41bf-85ec-faddb6fcf06b",
+      "name": "Read Campaign Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "campaign_log"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "f4c73f88-ad58-455c-bbe1-0317d15634e3",
+      "name": "Calculate Weekly Numbers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// All numbers come from the sheet (no AI), so the owner can trust them.\nconst S = $('Report Settings').first().json;\nconst now = $now.setZone('Asia/Manila');\nconst start = now.minus({ days: S.PERIOD_DAYS }).startOf('day');\nconst rowsOf = (n) => $(n).all().map((i) => i.json).filter((r) => Object.keys(r).length > 1);\nconst jobs = rowsOf('Read Jobs').filter((r) => r.job_id);\nconst fb = rowsOf('Read Feedback').filter((r) => r.feedback_id);\nconst camp = rowsOf('Read Campaign Log').filter((r) => r.campaign_log_id);\nconst dt = (v) => { const d = DateTime.fromISO(String(v || '')); return d.isValid ? d.setZone('Asia/Manila') : null; };\nconst inWin = (v) => { const d = dt(v); return !!d && d >= start && d <= now; };\nconst num = (v) => Number(String(v || '0').replace(/,/g, '')) || 0;\nconst peso = (n) => 'PHP ' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n\nconst wJobs = jobs.filter((j) => inWin(j.received_at));\nconst invoiced = wJobs.filter((j) => j.invoice_no);\nconst revenue = invoiced.reduce((s, j) => s + num(j.total_php), 0);\nconst paid = invoiced.filter((j) => String(j.payment_status).toLowerCase() === 'paid');\nconst unpaid = invoiced.filter((j) => String(j.payment_status).toLowerCase() !== 'paid');\nconst unpaidAmt = unpaid.reduce((s, j) => s + num(j.total_php), 0);\n// Overdue = any unpaid invoice (all time) older than the payment terms.\nconst overdue = jobs.filter((j) => j.invoice_no && String(j.payment_status).toLowerCase() !== 'paid' && dt(j.invoiced_at) && dt(j.invoiced_at) < now.minus({ days: S.PAYMENT_TERMS_DAYS }));\n\nconst wFb = fb.filter((f) => inWin(f.submitted_at));\nconst ratings = wFb.map((f) => num(f.rating)).filter((r) => r >= 1 && r <= 5);\nconst avg = ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length) : null;\nconst topicCount = {};\nfor (const f of wFb) for (const t of String(f.ai_topics || '').split(',')) { const k = t.trim().toLowerCase(); if (k) topicCount[k] = (topicCount[k] || 0) + 1; }\nconst topTopics = Object.entries(topicCount).sort((a, b) => b[1] - a[1]).slice(0, 3).map((e) => e[0] + ' (' + e[1] + ')');\n\nconst reviewsAsked = wJobs.filter((j) => inWin(j.review_requested_at)).length;\nconst recoverySent = wJobs.filter((j) => j.status === 'recovery_sent').length;\nconst recoveryOpen = jobs.filter((j) => j.status === 'recovery_open');\nconst noResponse = wJobs.filter((j) => j.status === 'feedback_no_response').length;\nconst reactSent = camp.filter((c) => inWin(c.sent_at) && c.status === 'sent').length;\n\nconst m = {\n  period: start.toFormat('MMM d') + ' - ' + now.toFormat('MMM d, yyyy'),\n  jobs: wJobs.length, invoices: invoiced.length, revenue, paid_count: paid.length, unpaid_count: unpaid.length, unpaid_amount: unpaidAmt,\n  overdue_count: overdue.length, overdue_ids: overdue.map((j) => j.invoice_no),\n  feedback_count: wFb.length, avg_rating: avg === null ? null : Math.round(avg * 10) / 10,\n  reviews_requested: reviewsAsked, recovery_sent: recoverySent, recovery_open: recoveryOpen.length,\n  recovery_open_ids: recoveryOpen.map((j) => j.job_id + ' ' + j.customer_name), no_response: noResponse,\n  reactivation_sent: reactSent, top_topics: topTopics\n};\nconst L = [];\nL.push('CoolBreeze weekly report');\nL.push(m.period);\nL.push('');\nL.push('Jobs: ' + m.jobs + '  |  Invoices: ' + m.invoices);\nL.push('Invoiced: ' + peso(m.revenue));\nL.push('Paid: ' + m.paid_count + '  |  Unpaid: ' + m.unpaid_count + ' (' + peso(m.unpaid_amount) + ')');\nL.push('Overdue (older than ' + S.PAYMENT_TERMS_DAYS + ' days): ' + (m.overdue_count ? m.overdue_count + ' - ' + m.overdue_ids.join(', ') : 'none'));\nL.push('');\nL.push('Feedback: ' + m.feedback_count + '  |  Avg rating: ' + (m.avg_rating === null ? 'n/a' : m.avg_rating + ' / 5'));\nL.push('Review requests sent: ' + m.reviews_requested);\nL.push('Apologies sent: ' + m.recovery_sent + '  |  No answer: ' + m.no_response);\nL.push('Top topics: ' + (m.top_topics.length ? m.top_topics.join(', ') : 'none'));\nL.push('');\nL.push('Reactivation emails sent: ' + m.reactivation_sent);\nL.push('');\nL.push(m.recovery_open ? 'ACTION: ' + m.recovery_open + ' unhappy customer(s) still waiting for a call: ' + m.recovery_open_ids.join('; ') : 'No open complaints. Nice week!');\nconst text = L.join('\\n').replace(/[_*`\\[\\]<>~|#]/g, ' ').slice(0, 3900);\nreturn [{ json: { ...m, text } }];"
+      }
+    },
+    {
+      "id": "a1ab0f01-452e-4bdb-b4f2-775c34bbc792",
+      "name": "Send Report (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Report Settings').first().json.OWNER_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "webhookId": "ede8b141-44b5-4970-a425-1fbd91c08154",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - CoolBreeze Bot"
+        }
+      }
+    },
+    {
+      "id": "92a80b38-cc11-466a-956f-841e1acd9062",
+      "name": "Log Report Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1568,
+        96
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "run_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ 'RUN-' + $execution.id + '-weekly' }}",
+            "timestamp": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "workflow": "={{ $workflow.name }}",
+            "execution_id": "={{ $execution.id }}",
+            "job_id": "",
+            "event": "weekly_report_sent",
+            "status": "success",
+            "duration_ms": "",
+            "details": "={{ 'jobs=' + $('Calculate Weekly Numbers').first().json.jobs + '; invoiced=' + $('Calculate Weekly Numbers').first().json.revenue + '; open_recovery=' + $('Calculate Weekly Numbers').first().json.recovery_open }}"
+          },
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_id",
+              "displayName": "job_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "9f3a9ef4-781d-4ed8-93a0-3907701d3d65",
+      "name": "Every Monday 8:00 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Report Now": {
+      "main": [
+        [
+          {
+            "node": "Report Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report Settings": {
+      "main": [
+        [
+          {
+            "node": "Read Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Jobs": {
+      "main": [
+        [
+          {
+            "node": "Read Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Feedback": {
+      "main": [
+        [
+          {
+            "node": "Read Campaign Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Campaign Log": {
+      "main": [
+        [
+          {
+            "node": "Calculate Weekly Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Weekly Numbers": {
+      "main": [
+        [
+          {
+            "node": "Send Report (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Report (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Log Report Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday 8:00 AM": {
+      "main": [
+        [
+          {
+            "node": "Report Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "job_id": "123",
+  "service_date": "2030-01-01",
+  "technician": "",
+  "customer": { "name": "", "email": "not-an-email", "phone": "12345" },
+  "items": [],
+  "discount_php": -50
+}

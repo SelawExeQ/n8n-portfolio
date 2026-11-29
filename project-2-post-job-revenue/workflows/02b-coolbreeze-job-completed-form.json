@@ -1,0 +1,341 @@
+{
+  "name": "02b - CoolBreeze Job Completed Form",
+  "nodes": [
+    {
+      "id": "fac4aff4-4a2b-48fc-8e67-56361ad455c2",
+      "name": "Sticky Note 6a3be3f1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        192
+      ],
+      "parameters": {
+        "content": "## 02b · Technician front door\nForm → engine webhook. The secret header lives in the **CoolBreeze Jobs Webhook Secret** credential, never in the page.\nA 400/422 from the engine fails this run → **00 - Global Error Handler** alerts Kel.\nReal client: turn on Form Basic Auth so only staff can submit.",
+        "color": 5
+      }
+    },
+    {
+      "id": "4776fad3-a232-4d64-b662-8b7daa85b3d8",
+      "name": "Job Completed Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "formTitle": "CoolBreeze – Job Completed",
+        "formDescription": "For technicians: fill this in when the job is done. The customer gets the invoice by email right away.<br><br><b>DEMO ONLY:</b> use fictional names and numbers.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Service date",
+              "fieldName": "service_date",
+              "fieldType": "date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Technician",
+              "fieldName": "technician",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Jun"
+                  },
+                  {
+                    "option": "Rex"
+                  },
+                  {
+                    "option": "Arnel"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Customer name",
+              "fieldName": "customer_name",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "e.g. Juan Dela Cruz"
+            },
+            {
+              "fieldLabel": "Customer email",
+              "fieldName": "customer_email",
+              "fieldType": "email",
+              "requiredField": true,
+              "placeholder": "e.g. juan@example.com"
+            },
+            {
+              "fieldLabel": "Customer mobile",
+              "fieldName": "customer_phone",
+              "fieldType": "text",
+              "placeholder": "e.g. 0917 123 4567"
+            },
+            {
+              "fieldLabel": "City",
+              "fieldName": "city",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Cebu City"
+                  },
+                  {
+                    "option": "Mandaue City"
+                  },
+                  {
+                    "option": "Lapu-Lapu City"
+                  },
+                  {
+                    "option": "Talisay City"
+                  },
+                  {
+                    "option": "Consolacion"
+                  },
+                  {
+                    "option": "Liloan"
+                  },
+                  {
+                    "option": "Other"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Service 1",
+              "fieldName": "item1",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "(none)"
+                  },
+                  {
+                    "option": "CLEAN-WIN"
+                  },
+                  {
+                    "option": "CLEAN-SPLIT"
+                  },
+                  {
+                    "option": "CLEAN-CHEM"
+                  },
+                  {
+                    "option": "GAS-TOPUP"
+                  },
+                  {
+                    "option": "REPAIR-DIAG"
+                  },
+                  {
+                    "option": "REPAIR-CAP"
+                  },
+                  {
+                    "option": "INSTALL-SPLIT"
+                  },
+                  {
+                    "option": "MAINT-PLAN"
+                  },
+                  {
+                    "option": "TRAVEL-FEE"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Qty 1",
+              "fieldName": "qty1",
+              "fieldType": "number",
+              "requiredField": true,
+              "placeholder": "1"
+            },
+            {
+              "fieldLabel": "Service 2 (optional)",
+              "fieldName": "item2",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "(none)"
+                  },
+                  {
+                    "option": "CLEAN-WIN"
+                  },
+                  {
+                    "option": "CLEAN-SPLIT"
+                  },
+                  {
+                    "option": "CLEAN-CHEM"
+                  },
+                  {
+                    "option": "GAS-TOPUP"
+                  },
+                  {
+                    "option": "REPAIR-DIAG"
+                  },
+                  {
+                    "option": "REPAIR-CAP"
+                  },
+                  {
+                    "option": "INSTALL-SPLIT"
+                  },
+                  {
+                    "option": "MAINT-PLAN"
+                  },
+                  {
+                    "option": "TRAVEL-FEE"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Qty 2",
+              "fieldName": "qty2",
+              "fieldType": "number"
+            },
+            {
+              "fieldLabel": "Service 3 (optional)",
+              "fieldName": "item3",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "(none)"
+                  },
+                  {
+                    "option": "CLEAN-WIN"
+                  },
+                  {
+                    "option": "CLEAN-SPLIT"
+                  },
+                  {
+                    "option": "CLEAN-CHEM"
+                  },
+                  {
+                    "option": "GAS-TOPUP"
+                  },
+                  {
+                    "option": "REPAIR-DIAG"
+                  },
+                  {
+                    "option": "REPAIR-CAP"
+                  },
+                  {
+                    "option": "INSTALL-SPLIT"
+                  },
+                  {
+                    "option": "MAINT-PLAN"
+                  },
+                  {
+                    "option": "TRAVEL-FEE"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Qty 3",
+              "fieldName": "qty3",
+              "fieldType": "number"
+            },
+            {
+              "fieldLabel": "Discount (PHP, optional)",
+              "fieldName": "discount_php",
+              "fieldType": "number",
+              "placeholder": "0"
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Submit job",
+          "path": "coolbreeze-job-done",
+          "ignoreBots": true,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Salamat! Job saved. The invoice is being emailed to the customer."
+            }
+          },
+          "customCss": ":root{--color-background:#0b1220;--color-card-bg:#111a2e;--color-card-border:#1f2a44;--color-header:#e6edf7;--color-label:#c7d2e4;--color-description:#9fb0c8;--color-input-bg:#0b1220;--color-input-border:#2a3a5c;--color-input-text:#e6edf7;--color-submit-btn-bg:#14b8a6;--color-submit-btn-text:#04131a;--color-focus-border:#14b8a6;}"
+        }
+      },
+      "webhookId": "a9bbeb48-ae1b-4aeb-a090-38558eaa257f"
+    },
+    {
+      "id": "6cd4af1d-0a16-4b41-81f4-6c6a12df6f05",
+      "name": "Build Job Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Form answers -> the same JSON the engine webhook expects. No prices here: the engine reads the price_list.\nconst v = (k) => ($json[k] === undefined || $json[k] === null) ? '' : String($json[k]).trim();\nconst date = DateTime.fromISO(v('service_date').slice(0, 10), { zone: 'Asia/Manila' });\nconst ymd = date.isValid ? date.toFormat('yyyyMMdd') : $now.setZone('Asia/Manila').toFormat('yyyyMMdd');\nconst items = [];\nfor (const n of [1, 2, 3]) {\n  const code = v('item' + n);\n  if (!code || code === '(none)') continue;\n  items.push({ item_code: code, qty: Number(v('qty' + n)) || 1 });\n}\nreturn { json: {\n  job_id: 'JOB-' + ymd + '-F' + String($execution.id).padStart(3, '0'),\n  service_date: date.isValid ? date.toFormat('yyyy-MM-dd') : v('service_date'),\n  technician: v('technician'),\n  customer: { name: v('customer_name'), email: v('customer_email'), phone: v('customer_phone'), city: v('city') },\n  items,\n  discount_php: Number(v('discount_php')) || 0\n} };"
+      }
+    },
+    {
+      "id": "22e098fa-0f50-4a82-b1da-e6390622308b",
+      "name": "Send to Revenue Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/coolbreeze/job-completed",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "CoolBreeze Jobs Webhook Secret"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Job Completed Form": {
+      "main": [
+        [
+          {
+            "node": "Build Job Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Job Payload": {
+      "main": [
+        [
+          {
+            "node": "Send to Revenue Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

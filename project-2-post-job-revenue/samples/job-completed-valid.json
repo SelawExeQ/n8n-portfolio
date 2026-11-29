@@ -1,0 +1,8 @@
+{
+  "job_id": "JOB-20261128-101",
+  "service_date": "2026-11-28",
+  "technician": "Jun",
+  "customer": { "name": "Maria Santos", "email": "maria.santos@example.com", "phone": "0917 123 4567", "city": "Mandaue City" },
+  "items": [ { "item_code": "CLEAN-SPLIT", "qty": 2 }, { "item_code": "GAS-TOPUP", "qty": 1 } ],
+  "discount_php": 0
+}
