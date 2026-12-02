@@ -1,0 +1,12 @@
+{
+  "first_name": "Joy",
+  "last_name": "Santos",
+  "phone": "+63 917 111 0005",
+  "email": "joy.santos@example.com",
+  "service_code": "ACNE-FACIAL",
+  "preferred_date": "2026-11-30",
+  "preferred_window": "afternoon",
+  "concern": "Naa koy acne sa likod, nag-inom ko og doxycycline.",
+  "consent": true,
+  "source": "website"
+}

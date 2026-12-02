@@ -1,0 +1,12 @@
+{
+  "first_name": "Carla",
+  "last_name": "Reyes",
+  "phone": "09171110009",
+  "email": "carla.reyes@example.com",
+  "service_code": "FACIAL-BASIC",
+  "preferred_date": "2026-12-05",
+  "preferred_window": "morning",
+  "concern": "Just a relaxing facial before a wedding.",
+  "consent": true,
+  "source": "chatbot"
+}

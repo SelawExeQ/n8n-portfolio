@@ -1,0 +1,785 @@
+{
+  "name": "03w - Kalma Waitlist Backfill (sub-workflow)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 03w · Waitlist Backfill (sub-workflow)\nInput: slot_id (+ reason, source_appointment_id).\nFinds up to 3 matching waitlist patients (same provider type, weekday, time window, oldest first). Safety-flagged requests and doctor-review services are skipped (staff decide).\nEach gets a unique claim link. **First click wins** (03r re-checks the slot before booking).",
+        "height": 208,
+        "width": 592,
+        "color": 5
+      },
+      "id": "6343e77d-b0b9-471a-9fc5-5b8be4eb279a",
+      "name": "Sticky Note f3c68a53",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1456,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "d9891a2c-907c-4e85-8c1f-44c79e1f5b3c",
+      "name": "Backfill Request",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "options": {}
+      },
+      "id": "19700f58-cabf-45e7-8469-b8a821a3d11e",
+      "name": "Read Slots",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        192,
+        80
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "waitlist"
+        },
+        "options": {}
+      },
+      "id": "2c351802-e0b5-42d8-9dc8-a96c6d1aa0e0",
+      "name": "Read Waitlist",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        384,
+        80
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        },
+        "options": {}
+      },
+      "id": "f86538e7-1628-499b-ad4d-beabcf2f997d",
+      "name": "Read Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        576,
+        80
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "services"
+        },
+        "options": {}
+      },
+      "id": "72dd1b75-5ea6-4844-9a8b-8683da54d7ec",
+      "name": "Read Services",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        768,
+        80
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// A slot was freed (cancel or reschedule). Who on the waitlist should hear about it?\n// Pure data rules, no AI: same provider type, preferred weekday + time window, oldest request first.\n// Safety: patients whose request has safety flags, or services that need doctor review, are NOT auto-offered.\nconst MAX_OFFERS = 3;\nconst OFFER_VALID_HOURS = 12;\nconst MIN_HOURS_NOTICE = 2;\nconst ACTION_BASE_URL = 'https://YOUR-INSTANCE.app.n8n.cloud/webhook/kalma/action';\nconst r = $('Backfill Request').first().json;\nconst now = $now.setZone('Asia/Manila');\nconst rows = (n) => $(n).all().map((i) => i.json).filter((x) => Object.keys(x).length);\nconst slots = rows('Read Slots');\nconst svc = {};\nfor (const s of rows('Read Services')) svc[s.service_code] = s;\nconst appts = rows('Read Appointments');\nconst parse = (v) => { const s = String(v || ''); let d = DateTime.fromISO(s, { zone: 'Asia/Manila' }); if (!d.isValid) d = DateTime.fromFormat(s, 'yyyy-MM-dd H:mm', { zone: 'Asia/Manila' }); return d; };\nconst start = (x) => DateTime.fromFormat(String(x.date) + ' ' + String(x.start_time), 'yyyy-MM-dd HH:mm', { zone: 'Asia/Manila' });\nconst isFree = (x) => !!x && (x.status === 'open' || (x.status === 'held' && x.hold_expires_at && DateTime.fromISO(x.hold_expires_at) < now));\nconst none = (reason, skipped) => [{ json: { has_offers: false, reason, slot_id: r.slot_id || '', skipped: skipped || [] } }];\n\nconst slot = slots.find((x) => x.slot_id === r.slot_id);\nif (!slot) return none('slot not found');\nif (!isFree(slot)) return none('slot is ' + slot.status + ', nothing to backfill');\nconst st = start(slot);\nif (st < now.plus({ hours: MIN_HOURS_NOTICE })) return none('slot starts in less than ' + MIN_HOURS_NOTICE + ' h');\nconst weekday = st.toFormat('ccc').toLowerCase();\nconst win = Number(String(slot.start_time).slice(0, 2)) < 12 ? 'morning' : 'afternoon';\n\n// A row counts as waiting if it is 'waiting', or 'offered' but that offer is dead (expired or slot gone).\nconst eligibleStatus = (w) => {\n  if (w.status === 'waiting') return true;\n  if (w.status !== 'offered') return false;\n  const expired = !parse(w.offered_at).isValid || parse(w.offered_at).plus({ hours: OFFER_VALID_HOURS }) < now;\n  const os = slots.find((x) => x.slot_id === w.offered_slot_id);\n  return expired || !isFree(os);\n};\nconst skipped = [];\nconst cands = rows('Read Waitlist').filter((w) => w.waitlist_id && eligibleStatus(w)).filter((w) => {\n  const s = svc[w.service_code];\n  if (!s || String(s.active).toUpperCase() !== 'TRUE' || s.provider_role !== slot.provider_role) return false;\n  const days = String(w.preferred_days || '').split(',').map((d) => d.trim().slice(0, 3).toLowerCase()).filter(Boolean);\n  if (days.length && !days.includes('any') && !days.includes(weekday)) return false;\n  const pw = String(w.preferred_window || 'any');\n  if (pw !== 'any' && pw !== win) return false;\n  const linked = appts.find((a) => a.patient_id === w.patient_id && a.service_code === w.service_code && a.status === 'waitlisted');\n  if (String(s.requires_doctor_review).toUpperCase() === 'TRUE' || (linked && String(linked.safety_flags || '').trim())) {\n    skipped.push(w.first_name + ' (' + w.waitlist_id + ', needs staff review)');\n    return false;\n  }\n  w._linked = linked ? linked.appointment_id : '';\n  return true;\n}).sort((a, b) => parse(a.created_at).toMillis() - parse(b.created_at).toMillis()).slice(0, MAX_OFFERS);\n\nif (!cands.length) return none('no matching waitlist patient', skipped);\nconst validUntil = DateTime.min(now.plus({ hours: OFFER_VALID_HOURS }), st.minus({ hours: MIN_HOURS_NOTICE }));\nreturn cands.map((w) => ({ json: {\n  has_offers: true, waitlist_id: w.waitlist_id, patient_id: w.patient_id, first_name: w.first_name, email: w.email,\n  service_code: w.service_code, service_name: svc[w.service_code].name, linked_appointment_id: w._linked,\n  slot_id: slot.slot_id, provider: slot.provider, when_text: st.toFormat('ccc d LLL yyyy, h:mm a'),\n  valid_until_text: validUntil.toFormat('ccc d LLL, h:mm a'), action_base_url: ACTION_BASE_URL,\n  freed_by: r.source_appointment_id || '', reason: r.reason || '', skipped\n} }));"
+      },
+      "id": "4450bbb9-6b41-49f3-9011-26dbd25be4e5",
+      "name": "Pick Waitlist Candidates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.has_offers }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8abb7d96-4895-4aeb-af7c-c012f7299e3d",
+      "name": "Any Offers?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1152,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "action": "generate",
+        "dataPropertyName": "offer_token"
+      },
+      "id": "ca32aa99-03c1-468a-87e1-145963c285a0",
+      "name": "Generate Offer Token (UUID)",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        1376,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "waitlist"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "waitlist_id"
+          ],
+          "value": {
+            "waitlist_id": "={{ $('Generate Offer Token (UUID)').item.json.waitlist_id }}",
+            "status": "offered",
+            "offered_slot_id": "={{ $('Generate Offer Token (UUID)').item.json.slot_id }}",
+            "offered_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "offer_token": "={{ $('Generate Offer Token (UUID)').item.json.offer_token }}",
+            "notes": "={{ 'offered ' + $('Generate Offer Token (UUID)').item.json.slot_id + ' (freed by ' + ($('Generate Offer Token (UUID)').item.json.freed_by || 'unknown') + ')' }}"
+          },
+          "schema": [
+            {
+              "id": "waitlist_id",
+              "displayName": "waitlist_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "patient_id",
+              "displayName": "patient_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_code",
+              "displayName": "service_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_days",
+              "displayName": "preferred_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_window",
+              "displayName": "preferred_window",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offered_slot_id",
+              "displayName": "offered_slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offered_at",
+              "displayName": "offered_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offer_token",
+              "displayName": "offer_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "booked_appointment_id",
+              "displayName": "booked_appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "69c47d2b-df8e-44ab-9c79-fcda4a38829f",
+      "name": "Mark Offered",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1584,
+        -64
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const o = $('Generate Offer Token (UUID)').item.json;\nconst esc = (s) => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst link = o.action_base_url + '?a=claim&t=' + encodeURIComponent(o.offer_token);\nconst html = '<div style=\"font-family:Arial,sans-serif;max-width:560px;color:#0f2140\">' +\n  '<h2>A slot just opened for you</h2><p>Hi ' + esc(o.first_name) + ',</p>' +\n  '<p>Good news: a <b>' + esc(o.service_name) + '</b> slot is free on <b>' + esc(o.when_text) + '</b> with ' + esc(o.provider) + '.</p>' +\n  '<p>We sent this to a few patients on our waitlist. <b>The first one to click gets the slot.</b></p>' +\n  '<p><a href=\"' + link + '\" style=\"display:inline-block;padding:10px 16px;border-radius:6px;background:#0e7c6b;color:#fff;text-decoration:none;font-weight:bold\">Claim this slot</a></p>' +\n  '<p style=\"font-size:13px;color:#555\">Offer valid until ' + esc(o.valid_until_text) + '. If someone else is faster, you stay on the waitlist. Reference: ' + esc(o.waitlist_id) + '.</p></div>';\nreturn { json: { to_email: o.email, subject: 'Slot open: ' + o.service_name + ' on ' + o.when_text, html_body: html,\n  appointment_id: o.linked_appointment_id, patient_id: o.patient_id, message_type: 'waitlist_offer' } };"
+      },
+      "id": "584b2ba0-0b56-4f2d-a219-7c94b5e4ae1e",
+      "name": "Build Offer Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SEND_MESSAGE_SUBWORKFLOW_ID",
+          "cachedResultName": "03s - Kalma Send Patient Message (sub-workflow)"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "a0d7c069-cf83-4391-96df-482c0a60b61c",
+      "name": "Send Offers (03s)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2000,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $('Pick Waitlist Candidates').all().map((i) => i.json);\nconst first = c[0] || {};\nconst offered = first.has_offers ? c.map((x) => x.first_name + ' (' + x.waitlist_id + ')') : [];\nreturn [{ json: { slot_id: first.slot_id || $('Backfill Request').first().json.slot_id || '', offers_sent: offered.length, offered_to: offered.join(', '),\n  skipped: (first.skipped || []).join(', '), reason: first.has_offers ? 'offers sent' : first.reason } }];"
+      },
+      "id": "24cfde2a-b4b8-4fe0-9721-2c5b97bdea47",
+      "name": "Summarize Backfill",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2256,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "run_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ 'RUN-' + $execution.id + '-backfill' }}",
+            "timestamp": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "workflow": "={{ $workflow.name }}",
+            "execution_id": "={{ $execution.id }}",
+            "record_id": "={{ $('Summarize Backfill').first().json.slot_id }}",
+            "event": "={{ $('Summarize Backfill').first().json.offers_sent > 0 ? 'waitlist_offers_sent' : 'no_backfill' }}",
+            "status": "success",
+            "duration_ms": "",
+            "details": "={{ $('Summarize Backfill').first().json.reason + ($('Summarize Backfill').first().json.offered_to ? ': ' + $('Summarize Backfill').first().json.offered_to : '') + ($('Summarize Backfill').first().json.skipped ? ' | skipped: ' + $('Summarize Backfill').first().json.skipped : '') }}"
+          },
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "record_id",
+              "displayName": "record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      },
+      "id": "6c39f897-aafc-4d6e-851e-5c9057ae1319",
+      "name": "Log Backfill",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2448,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "slot_id",
+              "value": "={{ $('Summarize Backfill').first().json.slot_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b2",
+              "name": "offers_sent",
+              "value": "={{ $('Summarize Backfill').first().json.offers_sent }}",
+              "type": "number"
+            },
+            {
+              "id": "b3",
+              "name": "offered_to",
+              "value": "={{ $('Summarize Backfill').first().json.offered_to }}",
+              "type": "string"
+            },
+            {
+              "id": "b4",
+              "name": "skipped",
+              "value": "={{ $('Summarize Backfill').first().json.skipped }}",
+              "type": "string"
+            },
+            {
+              "id": "b5",
+              "name": "reason",
+              "value": "={{ $('Summarize Backfill').first().json.reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f2e77144-48b3-4fe8-bde1-176102b8a453",
+      "name": "Return Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2640,
+        96
+      ]
+    }
+  ],
+  "connections": {
+    "Backfill Request": {
+      "main": [
+        [
+          {
+            "node": "Read Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Slots": {
+      "main": [
+        [
+          {
+            "node": "Read Waitlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Waitlist": {
+      "main": [
+        [
+          {
+            "node": "Read Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Appointments": {
+      "main": [
+        [
+          {
+            "node": "Read Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Services": {
+      "main": [
+        [
+          {
+            "node": "Pick Waitlist Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Waitlist Candidates": {
+      "main": [
+        [
+          {
+            "node": "Any Offers?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Offers?": {
+      "main": [
+        [
+          {
+            "node": "Generate Offer Token (UUID)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Summarize Backfill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Offer Token (UUID)": {
+      "main": [
+        [
+          {
+            "node": "Mark Offered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Offered": {
+      "main": [
+        [
+          {
+            "node": "Build Offer Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Offer Email": {
+      "main": [
+        [
+          {
+            "node": "Send Offers (03s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Offers (03s)": {
+      "main": [
+        [
+          {
+            "node": "Summarize Backfill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Backfill": {
+      "main": [
+        [
+          {
+            "node": "Log Backfill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Backfill": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}
