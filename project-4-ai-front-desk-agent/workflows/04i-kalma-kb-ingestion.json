@@ -1,0 +1,679 @@
+{
+  "name": "04i - Kalma Knowledge Base Ingestion",
+  "nodes": [
+    {
+      "id": "e28d784e-6386-4cfc-88c3-2294d04e0154",
+      "name": "Sticky Note a4997bf9",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1744,
+        624
+      ],
+      "parameters": {
+        "content": "## 04i · Kalma knowledge base ingestion\nReads every \"KB-\" Google Doc in the KB folder, hashes its text (SHA-256) and compares with `kb_sources`.\n- **new / changed** → delete that doc's old chunks → split (900 chars, 120 overlap) → Gemini embeddings → `kb_chunks`\n- **unchanged** → skipped (no embedding cost)\n- **deleted from Drive** → its chunks are deleted\nRe-running is safe (idempotent). FORCE_REINGEST = true rebuilds everything.",
+        "color": 4
+      }
+    },
+    {
+      "id": "180ffd69-0eb0-4b6b-bcbe-89f2f397ec89",
+      "name": "Run Ingestion",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        464
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4fa30e41-e276-4750-b9f3-ac6c214c9537",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        464
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "KB_FOLDER_ID",
+              "value": "YOUR_KB_DRIVE_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "s2",
+              "name": "FORCE_REINGEST",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9b9fc3b1-245c-4258-8b28-a5a964c06d69",
+      "name": "List KB Docs (Drive)",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        448,
+        464
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "operation": "search",
+        "searchMethod": "name",
+        "queryString": "KB-",
+        "returnAll": true,
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "={{ $json.KB_FOLDER_ID }}"
+          },
+          "whatToSearch": "files",
+          "fileTypes": [
+            "application/vnd.google-apps.document"
+          ],
+          "includeTrashed": false
+        },
+        "options": {
+          "fields": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      }
+    },
+    {
+      "id": "f25de987-9b8a-4462-8bc3-7b27ce4e212b",
+      "name": "Get Doc Text (Docs)",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        672,
+        464
+      ],
+      "parameters": {
+        "resource": "document",
+        "operation": "get",
+        "documentURL": "={{ $json.id }}",
+        "simple": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "name": "Google Docs - Kel"
+        }
+      }
+    },
+    {
+      "id": "785cd3fd-61f9-4d7c-a818-c626d437dc77",
+      "name": "Hash Doc Content (SHA-256)",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        896,
+        464
+      ],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ $json.content }}",
+        "dataPropertyName": "content_hash",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "fe843a00-8b90-4b9e-af54-3a7eaf90d839",
+      "name": "Read kb_sources (Postgres)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        464
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select coalesce(json_agg(json_build_object('doc_id', doc_id, 'title', title, 'content_hash', content_hash, 'status', status)), '[]'::json) as sources from public.kb_sources;",
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Kalma Supabase"
+        }
+      }
+    },
+    {
+      "id": "243cc2cf-655a-4546-be80-0732b9c7991c",
+      "name": "Decide What Changed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        464
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Compare each Drive doc's content hash with what we loaded last time.\n// new / changed  -> (re)ingest   |  unchanged -> skip   |  in DB but gone from Drive -> removed\nconst force = $('Settings').first().json.FORCE_REINGEST === true;\nconst listed = $('List KB Docs (Drive)').all().map((i) => i.json);\nconst hashed = $('Hash Doc Content (SHA-256)').all().map((i) => i.json);\nconst raw = $('Read kb_sources (Postgres)').first().json.sources;\nconst sources = typeof raw === 'string' ? JSON.parse(raw) : (raw || []);\nconst known = {};\nfor (const s of sources) known[s.doc_id] = s;\n\nconst docs = hashed.map((h, idx) => {\n  const docId = h.documentId || listed[idx].id;\n  const title = (listed.find((l) => l.id === docId) || listed[idx]).name;\n  const content = String(h.content || '').replace(/\\n{3,}/g, '\\n\\n').trim();\n  const prev = known[docId];\n  let action = 'new';\n  if (prev && prev.status === 'active') action = prev.content_hash === h.content_hash ? 'unchanged' : 'changed';\n  if (force && action === 'unchanged') action = 'changed';\n  if (!content) action = 'empty';\n  return { doc_id: docId, title, content_hash: h.content_hash, content, chars: content.length, action };\n});\nconst driveIds = new Set(docs.map((d) => d.doc_id));\nconst removed = sources.filter((s) => s.status === 'active' && !driveIds.has(s.doc_id)).map((s) => ({ doc_id: s.doc_id, title: s.title }));\nconst toIngest = docs.filter((d) => d.action === 'new' || d.action === 'changed');\nreturn [{ json: {\n  to_ingest: toIngest,\n  to_delete_ids: toIngest.map((d) => d.doc_id).concat(removed.map((r) => r.doc_id)),\n  removed,\n  unchanged: docs.filter((d) => d.action === 'unchanged').map((d) => d.title),\n  empty: docs.filter((d) => d.action === 'empty').map((d) => d.title),\n  forced: force,\n  started_at: $execution.startedAt || new Date().toISOString()\n} }];"
+      }
+    },
+    {
+      "id": "75802bd2-f26f-4e1d-8b51-e4a6245b229c",
+      "name": "Anything To Update?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        464
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.to_delete_ids.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "c367177d-cc50-4b0f-a845-cc2c15543488",
+      "name": "Delete Old Chunks (Postgres)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1792,
+        384
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with d as (delete from public.kb_chunks where metadata->>'doc_id' = any(string_to_array($1, ',')) returning id), r as (update public.kb_sources set status = 'removed', chunk_count = 0, ingested_at = now() where doc_id = any(string_to_array($2, ',')) returning doc_id) select (select count(*) from d)::int as chunks_deleted, (select count(*) from r)::int as sources_removed;",
+        "options": {
+          "queryReplacement": "={{ [ $json.to_delete_ids.join(','), $json.removed.map(r => r.doc_id).join(',') ] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Kalma Supabase"
+        }
+      }
+    },
+    {
+      "id": "f40f7a85-a5aa-4e4b-8826-10faa8715372",
+      "name": "One Item Per Doc To Ingest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        384
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = $('Decide What Changed').first().json;\nif (!d.to_ingest.length) return [{ json: { nothing_to_ingest: true } }];\nreturn d.to_ingest.map((doc) => ({ json: doc }));"
+      }
+    },
+    {
+      "id": "75526c18-c0a1-46b9-a083-525fd5e76806",
+      "name": "Docs To Embed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        384
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.nothing_to_ingest }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "1f091002-cb46-4844-b39b-2aadf2790343",
+      "name": "Embed + Store Chunks (pgvector)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.4,
+      "position": [
+        2496,
+        208
+      ],
+      "parameters": {
+        "mode": "insert",
+        "tableName": "kb_chunks",
+        "embeddingBatchSize": 100,
+        "options": {
+          "skipInitializationCheck": true,
+          "columnNames": {
+            "values": {
+              "idColumnName": "id",
+              "vectorColumnName": "embedding",
+              "contentColumnName": "text",
+              "metadataColumnName": "metadata"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Kalma Supabase"
+        }
+      }
+    },
+    {
+      "id": "ca8c721f-8015-4e98-af34-82f06ac174e1",
+      "name": "Gemini Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2464,
+        432
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "name": "Gemini - Kel Lab"
+        }
+      }
+    },
+    {
+      "id": "540ccf9f-78b3-4e0a-833f-81565f053084",
+      "name": "Doc Loader (+ metadata)",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        2592,
+        432
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ 'Source: ' + $json.title + '\\n\\n' + $json.content }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "doc_id",
+                "value": "={{ $json.doc_id }}"
+              },
+              {
+                "name": "title",
+                "value": "={{ $json.title }}"
+              },
+              {
+                "name": "content_hash",
+                "value": "={{ $json.content_hash }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "d67f11e2-8b1b-4e78-ab51-8bf183ba10fc",
+      "name": "Split Into Chunks",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        2672,
+        640
+      ],
+      "parameters": {
+        "chunkSize": 900,
+        "chunkOverlap": 120,
+        "options": {}
+      }
+    },
+    {
+      "id": "de495bba-6707-40c3-90f5-edf6675327a0",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        544
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = $('Decide What Changed').first().json;\nlet loaded = [];\ntry { loaded = $('Upsert kb_sources (Postgres)').all().map((i) => i.json); } catch (e) { loaded = []; }\nconst lines = ['Kalma knowledge base ingestion' + (d.forced ? ' (forced)' : '')];\nlines.push('Loaded or updated: ' + (loaded.length ? loaded.map((l) => l.title + ' (' + l.chunk_count + ' chunks)').join(', ') : 'none'));\nlines.push('Unchanged, skipped: ' + (d.unchanged.length ? d.unchanged.join(', ') : 'none'));\nif (d.removed.length) lines.push('Removed from Drive, chunks deleted: ' + d.removed.map((r) => r.title).join(', '));\nif (d.empty.length) lines.push('Empty docs ignored: ' + d.empty.join(', '));\nlines.push('Execution ' + $execution.id);\n// Telegram Markdown breaks on _ * [ ] backticks, so strip them\nconst text = lines.join('\\n').replace(/[_*\\[\\]`]/g, ' ');\nreturn [{ json: { text, loaded: loaded.length, unchanged: d.unchanged.length, removed: d.removed.length } }];"
+      }
+    },
+    {
+      "id": "290a4839-49d9-4fc7-9b6a-4b64a5d83a30",
+      "name": "One Row Per Doc",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2960,
+        208
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The insert node outputs one item per stored CHUNK. Collapse them to one item per doc.\nconst seen = {};\nfor (const it of $input.all()) {\n  const m = (it.json.metadata || {});\n  if (!m.doc_id) continue;\n  if (!seen[m.doc_id]) seen[m.doc_id] = { doc_id: m.doc_id, title: m.title, content_hash: m.content_hash, chunks_inserted: 0 };\n  seen[m.doc_id].chunks_inserted += 1;\n}\nreturn Object.values(seen).map((d) => ({ json: d }));"
+      }
+    },
+    {
+      "id": "2241e63c-c728-4c67-b285-6f94af56acf3",
+      "name": "Upsert kb_sources (Postgres)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        3184,
+        208
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into public.kb_sources (doc_id, title, content_hash, chunk_count, ingested_at, status) values ($1, $2, $3, (select count(*) from public.kb_chunks where metadata->>'doc_id' = $1), now(), 'active') on conflict (doc_id) do update set title = excluded.title, content_hash = excluded.content_hash, chunk_count = excluded.chunk_count, ingested_at = excluded.ingested_at, status = 'active' returning doc_id, title, chunk_count;",
+        "options": {
+          "queryReplacement": "={{ [ $json.doc_id, $json.title, $json.content_hash ] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Kalma Supabase"
+        }
+      }
+    },
+    {
+      "id": "334bd90f-ca0f-4fdd-a8ed-f6841a3decda",
+      "name": "Send Report (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3632,
+        544
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Kalma Clinic Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Ingestion": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "List KB Docs (Drive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List KB Docs (Drive)": {
+      "main": [
+        [
+          {
+            "node": "Get Doc Text (Docs)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Doc Text (Docs)": {
+      "main": [
+        [
+          {
+            "node": "Hash Doc Content (SHA-256)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash Doc Content (SHA-256)": {
+      "main": [
+        [
+          {
+            "node": "Read kb_sources (Postgres)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read kb_sources (Postgres)": {
+      "main": [
+        [
+          {
+            "node": "Decide What Changed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide What Changed": {
+      "main": [
+        [
+          {
+            "node": "Anything To Update?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything To Update?": {
+      "main": [
+        [
+          {
+            "node": "Delete Old Chunks (Postgres)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Old Chunks (Postgres)": {
+      "main": [
+        [
+          {
+            "node": "One Item Per Doc To Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item Per Doc To Ingest": {
+      "main": [
+        [
+          {
+            "node": "Docs To Embed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Docs To Embed?": {
+      "main": [
+        [
+          {
+            "node": "Embed + Store Chunks (pgvector)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed + Store Chunks (pgvector)": {
+      "main": [
+        [
+          {
+            "node": "One Row Per Doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Embed + Store Chunks (pgvector)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc Loader (+ metadata)": {
+      "ai_document": [
+        [
+          {
+            "node": "Embed + Store Chunks (pgvector)",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Into Chunks": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Doc Loader (+ metadata)",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Report (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Row Per Doc": {
+      "main": [
+        [
+          {
+            "node": "Upsert kb_sources (Postgres)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert kb_sources (Postgres)": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
