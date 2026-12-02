@@ -1,0 +1,495 @@
+{
+  "name": "03d - Kalma Weekly No-Show Report",
+  "nodes": [
+    {
+      "id": "4907b3fb-b3f6-40c7-b877-7f85c6da664b",
+      "name": "Sticky Note 4dc4b785",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        832,
+        192
+      ],
+      "parameters": {
+        "content": "## 03d · Weekly No-Show Report\nMonday 8 AM in production (manual in the trial).\nCounts visits, no-show rate, revenue lost, slots refilled, deposits required.\n**No AI**: every number comes from the sheet. WEEK_START in Settings picks a week for tests (empty = last week).",
+        "color": 5
+      }
+    },
+    {
+      "id": "966f5513-0c15-4475-9d45-bfc23b425981",
+      "name": "Run Now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "6d38e22b-47aa-4a05-9229-c3fbc118a81f",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "WEEK_START",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "d2",
+              "name": "STAFF_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2af771ee-3260-411d-a3c9-2807a405b73c",
+      "name": "Monday 8 AM (inactive in trial)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3274ea89-29b7-44b6-92ae-ffdf22389c86",
+      "name": "Read Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "2a6f52cd-7256-4605-82d8-187dd1d1e39b",
+      "name": "Read Services",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "services"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "27e98fe4-1d2f-4042-948e-e7db3d577a65",
+      "name": "Read Patients",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "patients"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "74ce6632-a8ec-415a-bf61-2ca986161544",
+      "name": "Read Message Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "message_log"
+        },
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "21bbd9b5-3b64-4afd-a57b-24bacebcadc7",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Every number comes from the sheet. No AI here, so nothing can be invented.\nconst S = $('Settings').first().json;\nconst Z = { zone: 'Asia/Manila' };\nconst today = $now.setZone('Asia/Manila').startOf('day');\nconst start = S.WEEK_START ? DateTime.fromISO(S.WEEK_START, Z).startOf('day') : today.minus({ days: today.weekday - 1 }).minus({ weeks: 1 });\nconst end = start.plus({ days: 7 });\nconst rows = (n) => $(n).all().map((i) => i.json).filter((x) => Object.keys(x).length);\nconst svc = {};\nfor (const s of rows('Read Services')) svc[s.service_code] = s;\nconst price = (a) => Number((svc[a.service_code] || {}).price_php) || 0;\nconst sname = (a) => (svc[a.service_code] || {}).name || a.service_code;\nconst startOf = (a) => DateTime.fromFormat(String(a.appointment_start), 'yyyy-MM-dd HH:mm', Z);\nconst week = rows('Read Appointments').filter((a) => { const d = startOf(a); return d.isValid && d >= start && d < end; });\nconst scheduled = week.filter((a) => ['attended', 'no_show', 'cancelled', 'booked', 'confirmed'].includes(a.status));\nconst by = (st) => scheduled.filter((a) => a.status === st);\nconst attended = by('attended'); const noShow = by('no_show'); const cancelled = by('cancelled');\nconst unmarked = scheduled.filter((a) => ['booked', 'confirmed'].includes(a.status) && startOf(a) < $now);\nconst upcoming = scheduled.filter((a) => ['booked', 'confirmed'].includes(a.status) && startOf(a) >= $now);\nconst happened = attended.length + noShow.length;\nconst rate = happened ? (100 * noShow.length / happened) : 0;\nconst peso = (n) => 'PHP ' + Math.round(n).toLocaleString('en-US');\nconst lost = noShow.reduce((t, a) => t + price(a), 0);\nconst refilled = scheduled.filter((a) => a.backfill_of && ['attended', 'booked', 'confirmed'].includes(a.status));\nconst saved = refilled.reduce((t, a) => t + price(a), 0);\nconst notCancelled = scheduled.filter((a) => a.status !== 'cancelled');\nconst confirmedAhead = notCancelled.filter((a) => a.confirmed_at).length;\nconst perSvc = {};\nfor (const a of attended.concat(noShow)) { const k = sname(a); perSvc[k] = perSvc[k] || { n: 0, ns: 0 }; perSvc[k].n++; if (a.status === 'no_show') perSvc[k].ns++; }\nconst perDay = {};\nfor (const a of noShow) { const k = startOf(a).toFormat('ccc'); perDay[k] = (perDay[k] || 0) + 1; }\nconst deposit = rows('Read Patients').filter((p) => String(p.deposit_required).toUpperCase() === 'TRUE').map((p) => p.first_name + ' (' + p.no_show_count + ' no-shows)');\nconst msgs = rows('Read Message Log').filter((m) => { const d = DateTime.fromISO(String(m.sent_at)); return d.isValid && d >= start && d < end; });\nconst mcount = {};\nfor (const m of msgs) mcount[m.type] = (mcount[m.type] || 0) + 1;\nconst L = [];\nL.push('KALMA WEEKLY NO-SHOW REPORT (demo data)');\nL.push('Week: ' + start.toFormat('ccc d LLL') + ' to ' + end.minus({ days: 1 }).toFormat('ccc d LLL yyyy'));\nL.push('');\nL.push('Visits booked: ' + scheduled.length + ' | attended ' + attended.length + ' | no-show ' + noShow.length + ' | cancelled ' + cancelled.length + (unmarked.length ? ' | not yet marked ' + unmarked.length : '') + (upcoming.length ? ' | still upcoming ' + upcoming.length : ''));\nL.push('No-show rate: ' + rate.toFixed(1) + '% (' + noShow.length + ' of ' + happened + ' visits that took place)');\nL.push('Revenue lost to no-shows: ' + peso(lost) + ' (list prices, estimate)');\nL.push('Slots refilled (backfill): ' + refilled.length + ', ' + peso(saved) + ' kept');\nL.push('Confirmed in advance: ' + confirmedAhead + ' of ' + notCancelled.length);\nconst svcLines = Object.keys(perSvc).sort().map((k) => k + ' ' + perSvc[k].ns + '/' + perSvc[k].n);\nif (svcLines.length) L.push('No-shows by service: ' + svcLines.join(', '));\nconst dayLines = Object.keys(perDay).map((k) => k + ' ' + perDay[k]);\nif (dayLines.length) L.push('No-shows by weekday: ' + dayLines.join(', '));\nL.push('Deposit required (2+ no-shows): ' + (deposit.length ? deposit.join(', ') : 'none'));\nconst mLines = Object.keys(mcount).sort().map((k) => k.replace(/_/g, ' ') + ' ' + mcount[k]);\nL.push('Patient emails sent: ' + (msgs.length ? msgs.length + ' (' + mLines.join(', ') + ')' : '0'));\nif (unmarked.length) L.push('Action: mark attendance for ' + unmarked.map((a) => a.first_name + ' ' + a.appointment_id).join(', '));\nL.push('');\nL.push('All numbers come from the appointments sheet. No AI is used in this report.');\nconst text = L.join('\\n').replace(/[<>&_*\\[\\]`]/g, ' ');\nreturn [{ json: { text, week_start: start.toISODate(), scheduled: scheduled.length, attended: attended.length, no_show: noShow.length, cancelled: cancelled.length,\n  no_show_rate_pct: Number(rate.toFixed(1)), revenue_lost_php: lost, refilled: refilled.length, revenue_kept_php: saved } }];"
+      }
+    },
+    {
+      "id": "744f207b-54d2-4ec2-8186-d1752041f62c",
+      "name": "Send Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Settings').first().json.STAFF_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Kalma Clinic Bot"
+        }
+      }
+    },
+    {
+      "id": "86f0eed4-e78b-4679-91da-8ac2c7bade0c",
+      "name": "Log Run",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1792,
+        96
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "run_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ 'RUN-' + $execution.id + '-weekly_report' }}",
+            "timestamp": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "workflow": "={{ $workflow.name }}",
+            "execution_id": "={{ $execution.id }}",
+            "record_id": "={{ $('Build Report').first().json.week_start }}",
+            "event": "weekly_no_show_report",
+            "status": "success",
+            "duration_ms": "",
+            "details": "={{ 'booked=' + $('Build Report').first().json.scheduled + '; attended=' + $('Build Report').first().json.attended + '; no_show=' + $('Build Report').first().json.no_show + '; rate=' + $('Build Report').first().json.no_show_rate_pct + '%; lost=' + $('Build Report').first().json.revenue_lost_php + '; refilled=' + $('Build Report').first().json.refilled }}"
+          },
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "record_id",
+              "displayName": "record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monday 8 AM (inactive in trial)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Appointments": {
+      "main": [
+        [
+          {
+            "node": "Read Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Services": {
+      "main": [
+        [
+          {
+            "node": "Read Patients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Patients": {
+      "main": [
+        [
+          {
+            "node": "Read Message Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Message Log": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Report": {
+      "main": [
+        [
+          {
+            "node": "Log Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

@@ -1,0 +1,231 @@
+{
+  "name": "03b - Kalma Booking Form",
+  "nodes": [
+    {
+      "id": "ee2690be-937a-449c-b113-4d185fcbf51a",
+      "name": "Sticky Note e154609e",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        192
+      ],
+      "parameters": {
+        "content": "## 03b · Public booking form\nForm → engine API (POST /webhook/kalma/intake). The secret header lives in the **Kalma Intake Webhook Secret** credential, never in the page.\nWhy a separate workflow? n8n refuses to start a Form Trigger in a workflow that also has a Respond to Webhook node (the API door needs one).\nThe engine validates both doors with the same rules. A 400 fails this run, so 00 - Global Error Handler alerts staff.",
+        "color": 5
+      }
+    },
+    {
+      "id": "05d18879-af77-4ccf-9749-1122fba17371",
+      "name": "Kalma Booking Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "formTitle": "Book a visit at Kalma Skin & Aesthetics (demo)",
+        "formDescription": "Fictional demo clinic for an n8n portfolio project. Please use test data only. We will confirm your slot by email after our front desk reviews your request.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "First name",
+              "fieldName": "first_name",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Last name",
+              "fieldName": "last_name",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Mobile number",
+              "fieldName": "phone",
+              "fieldType": "text",
+              "placeholder": "09XX XXX XXXX",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldName": "email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Treatment",
+              "fieldName": "treatment",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Not sure - please recommend"
+                  },
+                  {
+                    "option": "Basic Hydrating Facial (FACIAL-BASIC)"
+                  },
+                  {
+                    "option": "Acne Clearing Facial (ACNE-FACIAL)"
+                  },
+                  {
+                    "option": "Laser Hair Removal (underarm) (LASER-HAIR)"
+                  },
+                  {
+                    "option": "Light Chemical Peel (PEEL-CHEM)"
+                  },
+                  {
+                    "option": "Pico Laser for Pigmentation (LASER-PIGMENT)"
+                  },
+                  {
+                    "option": "Dermatologist Consultation (DERM-CONSULT)"
+                  },
+                  {
+                    "option": "Anti-aging Consultation (ANTIAGING-CONSULT)"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Preferred date",
+              "fieldName": "preferred_date",
+              "fieldType": "date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Preferred time",
+              "fieldName": "preferred_window",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Morning (10 AM - 12 NN)"
+                  },
+                  {
+                    "option": "Afternoon (1 PM - 5 PM)"
+                  },
+                  {
+                    "option": "Any time"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Tell us about your skin concern",
+              "fieldName": "concern",
+              "fieldType": "textarea",
+              "placeholder": "What would you like help with? Please mention allergies, medicines, pregnancy or recent treatments.",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Consent",
+              "fieldName": "consent",
+              "fieldType": "checkbox",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "I agree that Kalma Clinic may process my health information to book and prepare my visit (Data Privacy Act of 2012)."
+                  }
+                ]
+              },
+              "limitSelection": "exact",
+              "numberOfSelections": 1,
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "path": "kalma-book",
+          "appendAttribution": false,
+          "buttonLabel": "Request appointment",
+          "ignoreBots": true,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Thank you! We received your request. Please check your email for the next step."
+            }
+          },
+          "customCss": ":root{--color-background:#0b1626;--color-card-bg:#ffffff;--color-header:#0f2140;--color-submit-btn-bg:#0e7c6b;--color-submit-btn-text:#ffffff;--color-focus-border:#0e7c6b;}"
+        }
+      }
+    },
+    {
+      "id": "41e44cb3-9fbb-4924-9f31-be6ac3bb2cb3",
+      "name": "Build Intake Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Form answers -> the JSON the engine API expects. The engine does ALL validation (one set of rules for both doors).\nconst v = (k) => ($json[k] === undefined || $json[k] === null) ? '' : $json[k];\nreturn { json: {\n  first_name: v('first_name'), last_name: v('last_name'), phone: v('phone'), email: v('email'),\n  treatment: v('treatment'), preferred_date: String(v('preferred_date')).slice(0, 10), preferred_window: v('preferred_window'),\n  concern: v('concern'), consent: v('consent'), source: 'form'\n} };"
+      }
+    },
+    {
+      "id": "f9d83036-b72a-4302-a229-a358cf8762ed",
+      "name": "Send to Intake Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/kalma/intake",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Kalma Intake Webhook Secret"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Kalma Booking Form": {
+      "main": [
+        [
+          {
+            "node": "Build Intake Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Intake Payload": {
+      "main": [
+        [
+          {
+            "node": "Send to Intake Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

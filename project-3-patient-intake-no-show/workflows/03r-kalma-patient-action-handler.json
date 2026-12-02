@@ -1,0 +1,4265 @@
+{
+  "name": "03r - Kalma Patient Action Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 03r · Patient Action Handler\nOne GET link for every patient button: **?a=confirm | cancel | reschedule | pick | claim &t=<token>**.\nThe token is a random UUID per appointment (or per waitlist offer). No login, nothing guessable.\n\"Decide Action\" checks token, status, time rules (2 h notice) and picks a route. AI is not used here.",
+        "height": 192,
+        "width": 448,
+        "color": 5
+      },
+      "id": "e63f6505-8cf4-44ba-b907-6191b82872f5",
+      "name": "Sticky Note 3e2fa4bd",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Safety rules\n• Reschedule: new slot is booked FIRST, old slot released after (never left with nothing).\n• Re-check the slot right before booking (Sheets has no locking).\n• Waitlist claim: first click wins; later clicks see \"someone was faster\" and stay on the waitlist.\n• Freed slots go to 03w backfill automatically.",
+        "height": 192,
+        "width": 544,
+        "color": 6
+      },
+      "id": "c618cef2-cc03-4c37-a638-563f3a21de00",
+      "name": "Sticky Note 29506918",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1024,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "path": "kalma/action",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "dba78b98-5151-42c0-a57b-0b5735781fee",
+      "name": "Patient Link",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "STAFF_CHAT_ID",
+              "type": "string",
+              "value": "YOUR_TELEGRAM_CHAT_ID"
+            },
+            {
+              "id": "r2",
+              "name": "ACTION_BASE_URL",
+              "type": "string",
+              "value": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/kalma/action"
+            },
+            {
+              "id": "r3",
+              "name": "FORM_URL",
+              "type": "string",
+              "value": "https://YOUR-INSTANCE.app.n8n.cloud/form/kalma-book"
+            },
+            {
+              "id": "r4",
+              "name": "CLINIC_PHONE",
+              "type": "string",
+              "value": "(032) 000 0000 (demo)"
+            },
+            {
+              "id": "r5",
+              "name": "MIN_HOURS_NOTICE",
+              "type": "number",
+              "value": 2
+            },
+            {
+              "id": "r6",
+              "name": "RESCHEDULE_DAYS",
+              "type": "number",
+              "value": 7
+            },
+            {
+              "id": "r7",
+              "name": "MAX_SLOT_CHOICES",
+              "type": "number",
+              "value": 8
+            },
+            {
+              "id": "r8",
+              "name": "OFFER_VALID_HOURS",
+              "type": "number",
+              "value": 12
+            },
+            {
+              "id": "r9",
+              "name": "NO_SHOW_DEPOSIT_THRESHOLD",
+              "type": "number",
+              "value": 2
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c52fbd1d-e3d0-49b3-8288-e57f927c3ddf",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        },
+        "options": {}
+      },
+      "id": "52601fef-0425-45fb-9b5d-2799216e681d",
+      "name": "Read Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        400
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "waitlist"
+        },
+        "options": {}
+      },
+      "id": "d418bd47-83a1-4490-abd8-1010837c7a1d",
+      "name": "Read Waitlist",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        400
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "options": {}
+      },
+      "id": "e6d9adc5-03bd-4e3a-bcf4-f7ed63a662b2",
+      "name": "Read Slots",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        400
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "services"
+        },
+        "options": {}
+      },
+      "id": "6c7846d7-0234-4dd2-8635-c1b8a2b38411",
+      "name": "Read Services",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        400
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Every patient link lands here: ?a=<action>&t=<token>[&s=<slot_id>].\n// Staff attendance links (a=attended|no_show) use a separate attendance_token that is only ever sent to the staff Telegram chat.\n// The token is a random UUID (a \"capability link\"): whoever has the email can act, nobody can guess another patient's link.\n// This node only DECIDES. Sheet writes happen in the branch for the chosen route.\nconst S = $('Settings').first().json;\nconst q = $('Patient Link').first().json.query || {};\nconst now = $now.setZone('Asia/Manila');\nconst a = String(q.a || '').toLowerCase().trim();\nconst t = String(q.t || '').toLowerCase().trim();\nconst sId = String(q.s || '').trim();\nconst esc = (s) => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst rows = (n) => $(n).all().map((i) => i.json).filter((x) => Object.keys(x).length);\nconst appts = rows('Read Appointments');\nconst waits = rows('Read Waitlist');\nconst slots = rows('Read Slots');\nconst svc = {};\nfor (const s of rows('Read Services')) svc[s.service_code] = s;\nconst parse = (v) => { const s = String(v || ''); let d = DateTime.fromISO(s, { zone: 'Asia/Manila' }); if (!d.isValid) d = DateTime.fromFormat(s, 'yyyy-MM-dd H:mm', { zone: 'Asia/Manila' }); return d; };\nconst slotStart = (x) => DateTime.fromFormat(String(x.date) + ' ' + String(x.start_time), 'yyyy-MM-dd HH:mm', { zone: 'Asia/Manila' });\nconst isFree = (x) => !!x && (x.status === 'open' || (x.status === 'held' && x.hold_expires_at && DateTime.fromISO(x.hold_expires_at) < now));\nconst fmt = (d) => d.toFormat('ccc d LLL yyyy, h:mm a');\nconst link = (act, tok, extra) => S.ACTION_BASE_URL + '?a=' + act + '&t=' + encodeURIComponent(tok) + (extra || '');\nconst out = (o) => [{ json: Object.assign({ action: a, record_id: '', http_code: 200, staff_chat_id: S.STAFF_CHAT_ID, action_base_url: S.ACTION_BASE_URL, form_url: S.FORM_URL, clinic_phone: S.CLINIC_PHONE }, o) }];\nconst page = (outcome, title, body, code, extra) => out(Object.assign({ route: 'page', outcome, page_title: title, page_body: body, http_code: code || 200 }, extra || {}));\nconst callUs = ' Questions? Call us at ' + esc(S.CLINIC_PHONE) + '.';\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;\n\nif (!['confirm', 'cancel', 'reschedule', 'pick', 'claim', 'attended', 'no_show'].includes(a) || !UUID.test(t)) {\n  return page('invalid_link', 'This link does not work', '<p>This link is incomplete or not valid. Please use the buttons in your latest email from us.' + callUs + '</p>', 400);\n}\n\n// ---- staff attendance (token = attendance_token, made by 03c after the visit) ----\nif (a === 'attended' || a === 'no_show') {\n  const ap = appts.find((x) => String(x.attendance_token).toLowerCase() === t);\n  if (!ap) return page('unknown_link', 'Link not found', '<p>This attendance link is not valid.</p>', 404);\n  const sv = svc[ap.service_code] || {};\n  const st = DateTime.fromFormat(String(ap.appointment_start), 'yyyy-MM-dd HH:mm', { zone: 'Asia/Manila' });\n  const base = { record_id: ap.appointment_id, appointment_id: ap.appointment_id, patient_id: ap.patient_id, first_name: ap.first_name, email: ap.email,\n    service_name: sv.name || ap.service_code, provider: ap.provider, slot_id: ap.slot_id, action_token: ap.action_token, status: ap.status, when_text: st.isValid ? fmt(st) : '' };\n  if (ap.status === 'attended' || ap.status === 'no_show') return page('already_recorded', 'Already recorded', '<p>' + esc(ap.first_name) + ' is already marked as <b>' + esc(ap.status.replace('_', '-')) + '</b> for ' + esc(base.when_text) + '. Nothing changed.</p>', 200, base);\n  if (!['booked', 'confirmed'].includes(ap.status)) return page('not_active', 'Nothing to record', '<p>This appointment is <b>' + esc(ap.status) + '</b>, so attendance cannot be recorded.</p>', 409, base);\n  const p = rows('Read Patients').find((x) => x.patient_id === ap.patient_id) || {};\n  const prev = Number(p.no_show_count) || 0;\n  const count = a === 'no_show' ? prev + 1 : prev;\n  const deposit = count >= S.NO_SHOW_DEPOSIT_THRESHOLD || String(p.deposit_required).toUpperCase() === 'TRUE';\n  return out(Object.assign({ route: 'attendance', mark: a, no_show_count: count, deposit_required: deposit, new_deposit: deposit && String(p.deposit_required).toUpperCase() !== 'TRUE', patient_found: !!p.patient_id }, base));\n}\n\n// ---- waitlist claim (token = offer_token on the waitlist row) ----\nif (a === 'claim') {\n  const w = waits.find((x) => String(x.offer_token).toLowerCase() === t);\n  if (!w) return page('unknown_link', 'Offer not found', '<p>We could not find this offer. A newer email may have replaced it.' + callUs + '</p>', 404);\n  const base = { waitlist_id: w.waitlist_id, record_id: w.waitlist_id, first_name: w.first_name, offered_slot_id: w.offered_slot_id };\n  if (w.status === 'claimed') return page('already_claimed', 'This slot is already yours', '<p>You already claimed this slot. Please check your email for the booking details.</p>', 200, base);\n  if (w.status !== 'offered') return page('offer_inactive', 'This offer has ended', '<p>This slot offer is no longer active. You are still on our waitlist, and we will email you when another slot opens.</p>', 410, base);\n  const slot = slots.find((x) => x.slot_id === w.offered_slot_id);\n  const expired = !parse(w.offered_at).isValid || parse(w.offered_at).plus({ hours: S.OFFER_VALID_HOURS }) < now || !slot || slotStart(slot) < now.plus({ hours: S.MIN_HOURS_NOTICE });\n  if (expired) return out(Object.assign({ route: 'lost', lost_reason: 'expired' }, base));\n  if (!isFree(slot)) return out(Object.assign({ route: 'lost', lost_reason: 'taken' }, base));\n  const s = svc[w.service_code] || {};\n  const dur = Number(s.duration_min) || 60;\n  const linked = appts.find((x) => x.patient_id === w.patient_id && x.service_code === w.service_code && x.status === 'waitlisted');\n  const newId = 'APT-' + now.toFormat('yyyyMMdd') + '-' + $execution.id;\n  const m = String(w.notes || '').match(/freed by (APT-[A-Za-z0-9-]+)/);\n  const st = slotStart(slot);\n  return out(Object.assign({ route: 'claim' }, base, {\n    appointment_id: linked ? linked.appointment_id : newId, record_id: linked ? linked.appointment_id : newId, is_new_appointment: !linked,\n    received_at: linked ? linked.received_at : now.toISO(), source: linked ? linked.source : 'waitlist',\n    patient_id: w.patient_id, email: w.email, phone: linked ? linked.phone : '',\n    service_code: w.service_code, service_name: s.name || w.service_code, duration_min: dur,\n    slot_id: slot.slot_id, slot_date: slot.date, appointment_start: slot.date + ' ' + slot.start_time,\n    preferred_window: Number(String(slot.start_time).slice(0, 2)) < 12 ? 'morning' : 'afternoon',\n    provider: slot.provider, when_text: fmt(st), start_iso: st.toISO(), end_iso: st.plus({ minutes: dur }).toISO(),\n    token_expires_at: slot.date + ' 23:59', backfill_of: m ? m[1] : ''\n  }));\n}\n\n// ---- confirm / cancel / reschedule / pick (token = action_token on the appointment) ----\nconst ap = appts.find((x) => String(x.action_token).toLowerCase() === t);\nif (!ap) return page('unknown_link', 'Link not found', '<p>We could not find a booking for this link.' + callUs + '</p>', 404);\nconst s = svc[ap.service_code] || {};\nconst apStart = DateTime.fromFormat(String(ap.appointment_start), 'yyyy-MM-dd HH:mm', { zone: 'Asia/Manila' });\nconst base = { record_id: ap.appointment_id, appointment_id: ap.appointment_id, patient_id: ap.patient_id, first_name: ap.first_name, email: ap.email,\n  service_name: s.name || ap.service_code, provider: ap.provider, slot_id: ap.slot_id, calendar_event_id: ap.calendar_event_id || '',\n  action_token: ap.action_token, status: ap.status, when_text: apStart.isValid ? fmt(apStart) : '', duration_min: Number(s.duration_min) || 60 };\nconst tokExp = parse(ap.token_expires_at);\nif (tokExp.isValid && tokExp < now) return page('link_expired', 'This link has expired', '<p>This link was for an appointment that has already passed.' + callUs + '</p>', 410, base);\nconst ACTIVE = ['booked', 'confirmed'];\nif (!ACTIVE.includes(ap.status)) {\n  const why = { cancelled: 'This appointment was already cancelled.', declined: 'Our front desk will call you about this request.', pending_review: 'Your request is still being reviewed by our front desk.', attended: 'This visit is already done. Thank you!', no_show: 'This appointment has already passed.' }[ap.status] || 'This appointment can no longer be changed online.';\n  return page('not_active', 'Nothing to change', '<p>' + why + callUs + '</p>', 409, base);\n}\nif (!apStart.isValid || apStart < now) return page('in_past', 'This appointment has started', '<p>This appointment time has already started or passed.' + callUs + '</p>', 409, base);\nif (a === 'confirm') {\n  if (ap.status === 'confirmed') return page('already_confirmed', 'Already confirmed', '<p>Your ' + esc(base.service_name) + ' on <b>' + esc(base.when_text) + '</b> is already confirmed. See you!</p>', 200, base);\n  return out(Object.assign({ route: 'confirm' }, base));\n}\nif (now > apStart.minus({ hours: S.MIN_HOURS_NOTICE })) {\n  return page('too_late', 'Please call us', '<p>Your visit starts in less than ' + S.MIN_HOURS_NOTICE + ' hours, so changes can only be made by phone.' + callUs + '</p>', 409, base);\n}\nif (a === 'cancel') return out(Object.assign({ route: 'cancel' }, base));\n\n// reschedule + pick: open slots for the same provider type, from MIN_HOURS_NOTICE up to RESCHEDULE_DAYS ahead\nconst choices = slots.filter((x) => x.provider_role === s.provider_role && x.slot_id !== ap.slot_id && isFree(x))\n  .filter((x) => { const d = slotStart(x); return d >= now.plus({ hours: S.MIN_HOURS_NOTICE }) && d <= now.plus({ days: S.RESCHEDULE_DAYS }); })\n  .sort((x, y) => slotStart(x).toMillis() - slotStart(y).toMillis());\nif (a === 'reschedule') {\n  if (!choices.length) return page('no_slots', 'No open times this week', '<p>We have no open ' + esc(base.service_name) + ' times in the next ' + S.RESCHEDULE_DAYS + ' days. Your current booking stays.' + callUs + '</p>', 200, base);\n  const list = choices.slice(0, S.MAX_SLOT_CHOICES).map((x) => '<li style=\"margin:8px 0\"><a href=\"' + link('pick', ap.action_token, '&s=' + encodeURIComponent(x.slot_id)) + '\" style=\"display:inline-block;padding:8px 14px;border-radius:6px;background:#1f4e9c;color:#fff;text-decoration:none\">' + esc(fmt(slotStart(x))) + '</a> <span style=\"color:#555\">with ' + esc(x.provider) + '</span></li>').join('');\n  return page('reschedule_options', 'Choose a new time', '<p>Current booking: <b>' + esc(base.service_name) + '</b>, ' + esc(base.when_text) + '.</p><p>Tap a new time. Your current slot is released only after the new one is booked.</p><ul style=\"list-style:none;padding:0\">' + list + '</ul><p style=\"color:#555\">Want to keep your current time? Just close this page.</p>', 200, Object.assign(base, { options: choices.length }));\n}\nconst ns = choices.find((x) => x.slot_id === sId);\nif (!ns) return page('pick_unavailable', 'That time is not available', '<p>Sorry, that time was just taken or cannot be booked online. <a href=\"' + link('reschedule', ap.action_token) + '\">See the open times again</a>.</p>', 409, base);\nconst nst = slotStart(ns);\nreturn out(Object.assign({ route: 'pick' }, base, {\n  old_slot_id: ap.slot_id, old_when_text: base.when_text, new_slot_id: ns.slot_id, new_date: ns.date,\n  new_appointment_start: ns.date + ' ' + ns.start_time, new_provider: ns.provider, new_when_text: fmt(nst),\n  new_start_iso: nst.toISO(), new_end_iso: nst.plus({ minutes: base.duration_min }).toISO(), new_token_expires_at: ns.date + ' 23:59'\n}));"
+      },
+      "id": "a787fe55-e4da-4640-a81e-1bb4996c3b32",
+      "name": "Decide Action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "page"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "page"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "confirm"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "confirm"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "cancel"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "cancel"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "pick"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "pick"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "claim"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "claim"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "lost"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "lost"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "attendance"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "attendance"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e24e5632-7e40-4fd9-a69d-6120063bda6e",
+      "name": "Route Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1568,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One small HTML page for every outcome. The patient sees this right after clicking.\nconst d = $('Decide Action').first().json;\nconst ran = (n) => { try { return $(n).isExecuted; } catch (e) { return false; } };\nconst esc = (s) => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst clean = (s) => String(s === undefined || s === null ? '' : s).replace(/[_*~>#+=|{}<]/g, ' ').replace(/[\\[\\]]/g, ' ').replace(/\\s+/g, ' ').trim();\nlet outcome = d.route === 'page' ? d.outcome : ({ confirm: 'confirmed', cancel: 'cancelled', pick: 'rescheduled', claim: 'claimed', lost: 'claim_lost', attendance: d.mark === 'attended' ? 'marked_attended' : 'marked_no_show' })[d.route];\nif (d.route === 'pick' && !ran('Book New Slot')) outcome = 'pick_taken';\nif (d.route === 'claim' && !ran('Book Claimed Slot')) outcome = 'claim_lost';\nlet title = d.page_title || '';\nlet body = d.page_body || '';\nlet code = d.http_code || 200;\nlet staff = '';\nconst resched = d.action_base_url + '?a=reschedule&t=' + encodeURIComponent(d.action_token || '');\nif (outcome === 'confirmed') { title = 'Thank you, you are confirmed'; body = '<p>See you on <b>' + esc(d.when_text) + '</b> for your ' + esc(d.service_name) + ' with ' + esc(d.provider) + '.</p><p>Please come 10 minutes early.</p>'; }\nif (outcome === 'cancelled') { title = 'Your appointment is cancelled'; body = '<p>We cancelled your ' + esc(d.service_name) + ' on ' + esc(d.when_text) + '. A confirmation email is on its way.</p><p>Want another time? <a href=\"' + esc(d.form_url) + '\">Book again here</a>.</p>';\n  staff = 'CANCELLED ' + d.appointment_id + ' - ' + d.first_name + ', ' + d.when_text + ' (patient used the email link). Slot ' + d.slot_id + ' is open again.'; }\nif (outcome === 'rescheduled') { title = 'Your new time is booked'; body = '<p>Your ' + esc(d.service_name) + ' moved from ' + esc(d.old_when_text) + ' to <b>' + esc(d.new_when_text) + '</b> with ' + esc(d.new_provider) + '.</p><p>We sent the new details by email. Please confirm there.</p>';\n  staff = 'RESCHEDULED ' + d.appointment_id + ' - ' + d.first_name + ': ' + d.old_when_text + ' to ' + d.new_when_text + '. Calendar moved.'; }\nif (outcome === 'pick_taken') { code = 409; title = 'That time was just taken'; body = '<p>Someone booked that time a moment ago. Your current booking (' + esc(d.when_text) + ') is unchanged. <a href=\"' + resched + '\">See the open times again</a>.</p>'; }\nif (outcome === 'claimed') { title = 'The slot is yours!'; body = '<p>You are booked for <b>' + esc(d.service_name) + '</b> on <b>' + esc(d.when_text) + '</b> with ' + esc(d.provider) + '.</p><p>We sent the details by email. Please confirm there.</p>';\n  staff = 'BACKFILLED ' + d.slot_id + ' - ' + d.first_name + ' (' + d.waitlist_id + ') claimed it from the waitlist. ' + d.appointment_id + ', ' + d.when_text + '. Calendar event added.'; }\nif (outcome === 'claim_lost') { code = 409; title = d.lost_reason === 'expired' ? 'This offer has expired' : 'Sorry, someone was faster';\n  body = '<p>' + (d.lost_reason === 'expired' ? 'This slot offer is no longer valid.' : 'Another patient claimed this slot first.') + ' You are still on our waitlist, and we will email you when another slot opens.</p>'; }\nif (outcome === 'marked_attended') { title = 'Recorded: attended'; body = '<p>' + esc(d.first_name) + ' attended the ' + esc(d.service_name) + ' on ' + esc(d.when_text) + '. Thank you!</p><p style=\"color:#555\">(Staff page. You can close this.)</p>'; }\nif (outcome === 'marked_no_show') { title = 'Recorded: no-show'; body = '<p>' + esc(d.first_name) + ' is marked as a no-show for ' + esc(d.when_text) + '. A friendly \"we missed you, rebook here\" email is on its way.</p><p>No-shows on record: <b>' + d.no_show_count + '</b>' + (d.deposit_required ? '. Clinic policy: a <b>deposit is required</b> for the next booking.' : '.') + '</p><p style=\"color:#555\">(Staff page. You can close this.)</p>';\n  staff = 'NO-SHOW recorded: ' + d.appointment_id + ' - ' + d.first_name + ', ' + d.when_text + '. No-shows on record: ' + d.no_show_count + '.' + (d.new_deposit ? ' Deposit now REQUIRED for the next booking (policy, ' + d.no_show_count + ' no-shows).' : (d.deposit_required ? ' Deposit already required.' : '')) + ' Rebook email sent.'; }\nconst html = '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>' + esc(title) + ' | Kalma</title></head>' +\n  '<body style=\"margin:0;background:#0b1626;font-family:Arial,sans-serif\"><div style=\"max-width:520px;margin:40px auto;background:#fff;border-radius:12px;padding:28px;color:#0f2140\">' +\n  '<div style=\"color:#0e7c6b;font-weight:bold;letter-spacing:1px;font-size:12px\">KALMA SKIN &amp; AESTHETICS (DEMO)</div><h1 style=\"font-size:22px;margin:12px 0\">' + esc(title) + '</h1>' + body +\n  '<p style=\"font-size:12px;color:#888;margin-top:28px\">Fictional demo clinic for an n8n portfolio project.</p></div></body></html>';\nreturn [{ json: { outcome, http_code: code, html, follow_up: ['cancelled', 'rescheduled', 'claimed', 'marked_no_show'].includes(outcome),\n  backfill_slot_id: outcome === 'cancelled' ? d.slot_id : (outcome === 'rescheduled' ? d.old_slot_id : ''), staff_text: clean(staff) } }];"
+      },
+      "id": "e7919c5b-42ae-4706-8c10-c7208a5af970",
+      "name": "Build Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3552,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "value": {
+            "appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "status": "confirmed",
+            "confirmed_at": "={{ $now.setZone('Asia/Manila').toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "request_key",
+              "displayName": "request_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "patient_id",
+              "displayName": "patient_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_code",
+              "displayName": "service_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_date",
+              "displayName": "preferred_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_window",
+              "displayName": "preferred_window",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_start",
+              "displayName": "appointment_start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "safety_flags",
+              "displayName": "safety_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "allergies",
+              "displayName": "allergies",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "medications",
+              "displayName": "medications",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "staff_summary",
+              "displayName": "staff_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_confidence",
+              "displayName": "ai_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_reason",
+              "displayName": "review_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_by",
+              "displayName": "approved_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "calendar_event_id",
+              "displayName": "calendar_event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action_token",
+              "displayName": "action_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confirmed_at",
+              "displayName": "confirmed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_24h_sent_at",
+              "displayName": "reminder_24h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_2h_sent_at",
+              "displayName": "reminder_2h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "attendance_asked_at",
+              "displayName": "attendance_asked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome",
+              "displayName": "outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome_at",
+              "displayName": "outcome_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cancel_reason",
+              "displayName": "cancel_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rescheduled_from",
+              "displayName": "rescheduled_from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "backfill_of",
+              "displayName": "backfill_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_concern",
+              "displayName": "raw_concern",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "156bbf11-5071-439a-86fa-4546303e8476",
+      "name": "Mark Confirmed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        -208
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "value": {
+            "appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "status": "cancelled",
+            "cancel_reason": "patient cancelled via email link",
+            "outcome": "cancelled",
+            "outcome_at": "={{ $now.setZone('Asia/Manila').toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "request_key",
+              "displayName": "request_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "patient_id",
+              "displayName": "patient_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_code",
+              "displayName": "service_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_date",
+              "displayName": "preferred_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_window",
+              "displayName": "preferred_window",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_start",
+              "displayName": "appointment_start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "safety_flags",
+              "displayName": "safety_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "allergies",
+              "displayName": "allergies",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "medications",
+              "displayName": "medications",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "staff_summary",
+              "displayName": "staff_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_confidence",
+              "displayName": "ai_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_reason",
+              "displayName": "review_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_by",
+              "displayName": "approved_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "calendar_event_id",
+              "displayName": "calendar_event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action_token",
+              "displayName": "action_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confirmed_at",
+              "displayName": "confirmed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_24h_sent_at",
+              "displayName": "reminder_24h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_2h_sent_at",
+              "displayName": "reminder_2h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "attendance_asked_at",
+              "displayName": "attendance_asked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome",
+              "displayName": "outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome_at",
+              "displayName": "outcome_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cancel_reason",
+              "displayName": "cancel_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rescheduled_from",
+              "displayName": "rescheduled_from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "backfill_of",
+              "displayName": "backfill_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_concern",
+              "displayName": "raw_concern",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "90170327-6376-4400-af6a-0e2f7fd673b2",
+      "name": "Mark Cancelled",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        128
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "slot_id"
+          ],
+          "value": {
+            "slot_id": "={{ $('Decide Action').first().json.slot_id }}",
+            "status": "open",
+            "appointment_id": "",
+            "hold_expires_at": "",
+            "updated_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "notes": "={{ 'released: ' + $('Decide Action').first().json.appointment_id + ' cancelled by patient' }}"
+          },
+          "schema": [
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "start_time",
+              "displayName": "start_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "end_time",
+              "displayName": "end_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider_role",
+              "displayName": "provider_role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hold_expires_at",
+              "displayName": "hold_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "2b90545f-1758-47e1-bbfb-a197fc66f35b",
+      "name": "Free Cancelled Slot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2368,
+        128
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_CALENDAR_ID"
+        },
+        "eventId": "={{ $('Decide Action').first().json.calendar_event_id || 'none' }}",
+        "options": {
+          "sendUpdates": "none"
+        }
+      },
+      "id": "12d53e18-7e0e-4604-97e5-25945001d97c",
+      "name": "Delete Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        2592,
+        128
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "slot_id",
+              "lookupValue": "={{ $('Decide Action').first().json.new_slot_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "a19abfb5-b2a5-45c9-baa4-ba5ac4fdd4a2",
+      "name": "Re-check New Slot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status === 'open' || ($json.status === 'held' && DateTime.fromISO($json.hold_expires_at || '2000-01-01') < $now) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5dd1a849-a6ab-400b-8187-9454d2195410",
+      "name": "New Slot Still Free?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2352,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "slot_id"
+          ],
+          "value": {
+            "slot_id": "={{ $('Decide Action').first().json.new_slot_id }}",
+            "status": "booked",
+            "appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "hold_expires_at": "",
+            "updated_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "notes": "={{ 'booked: rescheduled from ' + $('Decide Action').first().json.old_slot_id }}"
+          },
+          "schema": [
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "start_time",
+              "displayName": "start_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "end_time",
+              "displayName": "end_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider_role",
+              "displayName": "provider_role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hold_expires_at",
+              "displayName": "hold_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "1f3fd281-a3e5-4d85-9b39-190882f77d2a",
+      "name": "Book New Slot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2576,
+        432
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "slot_id"
+          ],
+          "value": {
+            "slot_id": "={{ $('Decide Action').first().json.old_slot_id }}",
+            "status": "open",
+            "appointment_id": "",
+            "hold_expires_at": "",
+            "updated_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "notes": "={{ 'released: ' + $('Decide Action').first().json.appointment_id + ' rescheduled' }}"
+          },
+          "schema": [
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "start_time",
+              "displayName": "start_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "end_time",
+              "displayName": "end_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider_role",
+              "displayName": "provider_role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hold_expires_at",
+              "displayName": "hold_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "1f5036e6-7128-48a2-ab25-81066bce37ed",
+      "name": "Free Old Slot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2752,
+        432
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "value": {
+            "appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "slot_id": "={{ $('Decide Action').first().json.new_slot_id }}",
+            "appointment_start": "={{ $('Decide Action').first().json.new_appointment_start }}",
+            "preferred_date": "={{ $('Decide Action').first().json.new_date }}",
+            "provider": "={{ $('Decide Action').first().json.new_provider }}",
+            "status": "booked",
+            "confirmed_at": "",
+            "reminder_24h_sent_at": "",
+            "reminder_2h_sent_at": "",
+            "token_expires_at": "={{ $('Decide Action').first().json.new_token_expires_at }}",
+            "rescheduled_from": "={{ $('Decide Action').first().json.old_slot_id + ' (' + $('Decide Action').first().json.old_when_text + ')' }}"
+          },
+          "schema": [
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "request_key",
+              "displayName": "request_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "patient_id",
+              "displayName": "patient_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_code",
+              "displayName": "service_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_date",
+              "displayName": "preferred_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_window",
+              "displayName": "preferred_window",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_start",
+              "displayName": "appointment_start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "safety_flags",
+              "displayName": "safety_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "allergies",
+              "displayName": "allergies",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "medications",
+              "displayName": "medications",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "staff_summary",
+              "displayName": "staff_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_confidence",
+              "displayName": "ai_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_reason",
+              "displayName": "review_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_by",
+              "displayName": "approved_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "calendar_event_id",
+              "displayName": "calendar_event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action_token",
+              "displayName": "action_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confirmed_at",
+              "displayName": "confirmed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_24h_sent_at",
+              "displayName": "reminder_24h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_2h_sent_at",
+              "displayName": "reminder_2h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "attendance_asked_at",
+              "displayName": "attendance_asked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome",
+              "displayName": "outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome_at",
+              "displayName": "outcome_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cancel_reason",
+              "displayName": "cancel_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rescheduled_from",
+              "displayName": "rescheduled_from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "backfill_of",
+              "displayName": "backfill_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_concern",
+              "displayName": "raw_concern",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "10925276-721d-40fc-bedd-aef4e920b975",
+      "name": "Move Appointment",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2928,
+        432
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_CALENDAR_ID"
+        },
+        "eventId": "={{ $('Decide Action').first().json.calendar_event_id || 'none' }}",
+        "useDefaultReminders": false,
+        "updateFields": {
+          "end": "={{ $('Decide Action').first().json.new_end_iso }}",
+          "sendUpdates": "none",
+          "start": "={{ $('Decide Action').first().json.new_start_iso }}"
+        }
+      },
+      "id": "c0c7a4ad-9497-4351-a14d-7ea9f7d11f8a",
+      "name": "Move Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        432
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "slot_id",
+              "lookupValue": "={{ $('Decide Action').first().json.slot_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "83f87d02-ec1f-493c-a0e3-f3155776e35d",
+      "name": "Re-check Offered Slot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        848
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status === 'open' || ($json.status === 'held' && DateTime.fromISO($json.hold_expires_at || '2000-01-01') < $now) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e26faea6-69ef-47fc-8e36-cab2faa81e3a",
+      "name": "Offered Slot Still Free?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2352,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "action": "generate",
+        "dataPropertyName": "action_token"
+      },
+      "id": "42a16f1e-60cf-4efd-9a51-281c2d71255b",
+      "name": "Generate Claim Token (UUID)",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        2560,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_CALENDAR_ID"
+        },
+        "start": "={{ $('Decide Action').first().json.start_iso }}",
+        "end": "={{ $('Decide Action').first().json.end_iso }}",
+        "useDefaultReminders": false,
+        "additionalFields": {
+          "description": "={{ 'Provider: ' + $('Decide Action').first().json.provider + '\\nBackfilled from waitlist ' + $('Decide Action').first().json.waitlist_id + ($('Decide Action').first().json.backfill_of ? ' (slot freed by ' + $('Decide Action').first().json.backfill_of + ')' : '') + '\\nFull record: appointments tab\\n(Fictional demo booking)' }}",
+          "location": "Kalma Skin & Aesthetics Clinic (demo), Cebu City",
+          "sendUpdates": "none",
+          "summary": "={{ $('Decide Action').first().json.service_name + ' - ' + $('Decide Action').first().json.first_name + ' (' + $('Decide Action').first().json.appointment_id + ')' }}"
+        }
+      },
+      "id": "4b2ee655-f3ae-4f29-8612-887ff5f40b5f",
+      "name": "Create Claim Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        2736,
+        864
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "name": "Google Calendar - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "slots"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "slot_id"
+          ],
+          "value": {
+            "slot_id": "={{ $('Decide Action').first().json.slot_id }}",
+            "status": "booked",
+            "appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "hold_expires_at": "",
+            "updated_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "notes": "={{ 'backfilled from waitlist ' + $('Decide Action').first().json.waitlist_id }}"
+          },
+          "schema": [
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "start_time",
+              "displayName": "start_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "end_time",
+              "displayName": "end_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider_role",
+              "displayName": "provider_role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hold_expires_at",
+              "displayName": "hold_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "33d2a581-fc4f-4aeb-9780-27aa53437b03",
+      "name": "Book Claimed Slot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2928,
+        864
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "value": {
+            "appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "received_at": "={{ $('Decide Action').first().json.received_at }}",
+            "source": "={{ $('Decide Action').first().json.source }}",
+            "patient_id": "={{ $('Decide Action').first().json.patient_id }}",
+            "first_name": "={{ $('Decide Action').first().json.first_name }}",
+            "email": "={{ $('Decide Action').first().json.email }}",
+            "phone": "={{ $('Decide Action').first().json.phone }}",
+            "service_code": "={{ $('Decide Action').first().json.service_code }}",
+            "preferred_date": "={{ $('Decide Action').first().json.slot_date }}",
+            "preferred_window": "={{ $('Decide Action').first().json.preferred_window }}",
+            "slot_id": "={{ $('Decide Action').first().json.slot_id }}",
+            "appointment_start": "={{ $('Decide Action').first().json.appointment_start }}",
+            "provider": "={{ $('Decide Action').first().json.provider }}",
+            "status": "booked",
+            "approved_by": "waitlist claim (first click)",
+            "approved_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "calendar_event_id": "={{ $('Create Claim Calendar Event').first().json.id }}",
+            "action_token": "={{ $('Generate Claim Token (UUID)').first().json.action_token }}",
+            "token_expires_at": "={{ $('Decide Action').first().json.token_expires_at }}",
+            "backfill_of": "={{ $('Decide Action').first().json.backfill_of }}",
+            "notes": "={{ 'booked from waitlist ' + $('Decide Action').first().json.waitlist_id }}"
+          },
+          "schema": [
+            {
+              "id": "appointment_id",
+              "displayName": "appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "request_key",
+              "displayName": "request_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "patient_id",
+              "displayName": "patient_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_code",
+              "displayName": "service_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_date",
+              "displayName": "preferred_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_window",
+              "displayName": "preferred_window",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "slot_id",
+              "displayName": "slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appointment_start",
+              "displayName": "appointment_start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "safety_flags",
+              "displayName": "safety_flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "allergies",
+              "displayName": "allergies",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "medications",
+              "displayName": "medications",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "staff_summary",
+              "displayName": "staff_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_confidence",
+              "displayName": "ai_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_reason",
+              "displayName": "review_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_by",
+              "displayName": "approved_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "approved_at",
+              "displayName": "approved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "calendar_event_id",
+              "displayName": "calendar_event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action_token",
+              "displayName": "action_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "token_expires_at",
+              "displayName": "token_expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confirmed_at",
+              "displayName": "confirmed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_24h_sent_at",
+              "displayName": "reminder_24h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reminder_2h_sent_at",
+              "displayName": "reminder_2h_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "attendance_asked_at",
+              "displayName": "attendance_asked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome",
+              "displayName": "outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "outcome_at",
+              "displayName": "outcome_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cancel_reason",
+              "displayName": "cancel_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rescheduled_from",
+              "displayName": "rescheduled_from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "backfill_of",
+              "displayName": "backfill_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_concern",
+              "displayName": "raw_concern",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "5960ce1a-96d4-422a-81be-e26c2bbcdc37",
+      "name": "Save Claimed Appointment",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3104,
+        864
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "waitlist"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "waitlist_id"
+          ],
+          "value": {
+            "waitlist_id": "={{ $('Decide Action').first().json.waitlist_id }}",
+            "status": "claimed",
+            "booked_appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "notes": "={{ 'claimed ' + $('Decide Action').first().json.slot_id + ' at ' + $now.setZone('Asia/Manila').toFormat('yyyy-MM-dd HH:mm') }}"
+          },
+          "schema": [
+            {
+              "id": "waitlist_id",
+              "displayName": "waitlist_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "patient_id",
+              "displayName": "patient_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_code",
+              "displayName": "service_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_days",
+              "displayName": "preferred_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_window",
+              "displayName": "preferred_window",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offered_slot_id",
+              "displayName": "offered_slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offered_at",
+              "displayName": "offered_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offer_token",
+              "displayName": "offer_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "booked_appointment_id",
+              "displayName": "booked_appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "0aff25b3-4764-4360-9623-690354137159",
+      "name": "Mark Waitlist Claimed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3280,
+        864
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "waitlist"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "waitlist_id"
+          ],
+          "value": {
+            "waitlist_id": "={{ $('Decide Action').first().json.waitlist_id }}",
+            "status": "waiting",
+            "offered_slot_id": "",
+            "offered_at": "",
+            "offer_token": "",
+            "notes": "={{ 'offer for ' + ($('Decide Action').first().json.offered_slot_id || $('Decide Action').first().json.slot_id) + ' ended: ' + ($('Decide Action').first().json.lost_reason || 'taken') + ' (still waiting)' }}"
+          },
+          "schema": [
+            {
+              "id": "waitlist_id",
+              "displayName": "waitlist_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "patient_id",
+              "displayName": "patient_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "first_name",
+              "displayName": "first_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_code",
+              "displayName": "service_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_days",
+              "displayName": "preferred_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "preferred_window",
+              "displayName": "preferred_window",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offered_slot_id",
+              "displayName": "offered_slot_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offered_at",
+              "displayName": "offered_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offer_token",
+              "displayName": "offer_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "booked_appointment_id",
+              "displayName": "booked_appointment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "17e567cf-a903-42fe-97e4-264bc2ff1919",
+      "name": "Reset Waitlist Offer",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        1200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseCode": "={{ $json.http_code }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "a0749588-0bc9-4601-93f3-23cb86222e68",
+      "name": "Show Page to Patient",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3728,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Build Page').first().json.follow_up }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3b41932e-cdbe-4fd4-8b9b-d9bc131c67e9",
+      "name": "Needs Follow-up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3904,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Decide Action').first().json;\nconst outcome = $('Build Page').first().json.outcome;\nconst esc = (s) => String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet token = d.action_token;\nif (outcome === 'claimed') token = $('Generate Claim Token (UUID)').first().json.action_token;\nconst link = (act) => d.action_base_url + '?a=' + act + '&t=' + encodeURIComponent(token);\nconst btn = (act, label, color) => '<a href=\"' + link(act) + '\" style=\"display:inline-block;padding:10px 16px;margin:4px;border-radius:6px;background:' + color + ';color:#fff;text-decoration:none;font-weight:bold\">' + label + '</a>';\nconst buttons = '<p>' + btn('confirm', 'Confirm', '#0e7c6b') + btn('reschedule', 'Reschedule', '#1f4e9c') + btn('cancel', 'Cancel', '#8a1c1c') + '</p>';\nconst row = (k, v) => '<tr><td style=\"padding:4px 12px 4px 0\"><b>' + k + '</b></td><td>' + esc(v) + '</td></tr>';\nconst wrap = (h) => '<div style=\"font-family:Arial,sans-serif;max-width:560px;color:#0f2140\">' + h + '</div>';\nlet subject = ''; let html = ''; let type = '';\nif (outcome === 'cancelled') {\n  type = 'cancellation_confirmation'; subject = 'Cancelled: ' + d.service_name + ' on ' + d.when_text;\n  html = wrap('<h2>Your appointment is cancelled</h2><p>Hi ' + esc(d.first_name) + ',</p><p>As you asked, we cancelled your <b>' + esc(d.service_name) + '</b> on ' + esc(d.when_text) + '. Thank you for letting us know early, so another patient can use the slot.</p><p>Want to come another day? <a href=\"' + esc(d.form_url) + '\">Book again here</a>.</p><p style=\"font-size:13px;color:#555\">Reference: ' + esc(d.appointment_id) + '</p>');\n} else if (outcome === 'rescheduled') {\n  type = 'reschedule_confirmation'; subject = 'New time: ' + d.service_name + ' on ' + d.new_when_text;\n  html = wrap('<h2>Your appointment has a new time</h2><p>Hi ' + esc(d.first_name) + ',</p><table style=\"border-collapse:collapse\">' + row('Treatment', d.service_name) + row('New date and time', d.new_when_text) + row('With', d.new_provider) + row('Old time', d.old_when_text) + row('Reference', d.appointment_id) + '</table><p>Please confirm your new time:</p>' + buttons);\n} else if (outcome === 'marked_no_show') {\n  type = 'no_show_followup'; subject = 'We missed you today: ' + d.service_name;\n  html = wrap('<h2>We missed you today</h2><p>Hi ' + esc(d.first_name) + ',</p><p>We did not see you for your <b>' + esc(d.service_name) + '</b> on ' + esc(d.when_text) + '. We hope everything is okay.</p><p>Would you like a new time? <a href=\"' + esc(d.form_url) + '\">Book again here</a>.</p>' + (d.deposit_required ? '<p style=\"font-size:13px;color:#555\">Please note: because we have missed you more than once, our clinic policy asks for a small deposit to hold your next booking. Our front desk will explain when you book.</p>' : '') + '<p style=\"font-size:13px;color:#555\">Reference: ' + esc(d.appointment_id) + '</p>');\n} else {\n  type = 'waitlist_claim_confirmation'; subject = 'Booked from waitlist: ' + d.service_name + ' on ' + d.when_text;\n  html = wrap('<h2>You got the slot!</h2><p>Hi ' + esc(d.first_name) + ',</p><table style=\"border-collapse:collapse\">' + row('Treatment', d.service_name) + row('Date and time', d.when_text) + row('With', d.provider) + row('Reference', d.appointment_id) + '</table><p>Please confirm so we can keep it for you:</p>' + buttons);\n}\nhtml += '<p style=\"font-size:13px;color:#555\">Questions? Call ' + esc(d.clinic_phone) + '.</p>';\nreturn [{ json: { to_email: d.email, subject, html_body: html, appointment_id: d.appointment_id || '', patient_id: d.patient_id || '', message_type: type } }];"
+      },
+      "id": "2418d8cd-632f-4f06-a55e-1d5e95746f57",
+      "name": "Build Patient Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4112,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SEND_MESSAGE_SUBWORKFLOW_ID",
+          "cachedResultName": "03s - Kalma Send Patient Message (sub-workflow)"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "726e53f5-bcfa-4e36-9db8-c165c4b2f132",
+      "name": "Send Patient Email (03s)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4288,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Build Page').first().json.backfill_slot_id }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "76eee164-c967-47c6-b103-f6455ea93f44",
+      "name": "Slot Freed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4464,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "slot_id",
+              "value": "={{ $('Build Page').first().json.backfill_slot_id }}",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "reason",
+              "value": "={{ $('Build Page').first().json.outcome }}",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "source_appointment_id",
+              "value": "={{ $('Decide Action').first().json.appointment_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "933fa019-dca7-427d-b026-768521a0d2ed",
+      "name": "Backfill Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4656,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "WAITLIST_BACKFILL_SUBWORKFLOW_ID",
+          "cachedResultName": "03w - Kalma Waitlist Backfill (sub-workflow)"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "0e0f5cc5-a20a-4100-ac1f-d73bd9628300",
+      "name": "Run Waitlist Backfill (03w)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4832,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Decide Action').first().json.staff_chat_id }}",
+        "text": "={{ ($('Build Page').first().json.staff_text + ($('Run Waitlist Backfill (03w)').isExecuted ? ' Waitlist: ' + ($('Run Waitlist Backfill (03w)').first().json.offers_sent > 0 ? 'offer sent to ' + $('Run Waitlist Backfill (03w)').first().json.offered_to : 'no offer, ' + $('Run Waitlist Backfill (03w)').first().json.reason) : '')).replace(/[_*`]/g, ' ').replace(/[\\[\\]]/g, ' ') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "3b83557f-186d-451b-a2f0-54eff5dd107a",
+      "name": "Tell Staff",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5056,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Kalma Clinic Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "run_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ 'RUN-' + $execution.id + '-' + $('Build Page').first().json.outcome }}",
+            "timestamp": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "workflow": "={{ $workflow.name }}",
+            "execution_id": "={{ $execution.id }}",
+            "record_id": "={{ $('Decide Action').first().json.record_id }}",
+            "event": "={{ 'patient_link_' + $('Build Page').first().json.outcome }}",
+            "status": "success",
+            "duration_ms": "",
+            "details": "={{ 'a=' + $('Decide Action').first().json.action + '; http ' + $('Build Page').first().json.http_code + ($('Run Waitlist Backfill (03w)').isExecuted ? '; backfill offers: ' + $('Run Waitlist Backfill (03w)').first().json.offers_sent : '') }}"
+          },
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "record_id",
+              "displayName": "record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "useAppend": true
+        }
+      },
+      "id": "081dbf0c-5684-4f98-974a-0be208d5953c",
+      "name": "Log Action",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        5248,
+        336
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "6b052c50-5b15-4693-befd-00fddb3afe42",
+      "name": "Read Patients",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1100,
+        368
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "options": {},
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "patients"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "eb134657-3514-4132-bcbb-2c2acd6d345f",
+      "name": "Mark Attendance",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2000,
+        1400
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "appointment_id",
+              "id": "appointment_id",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "status",
+              "id": "status",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "outcome",
+              "id": "outcome",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "outcome_at",
+              "id": "outcome_at",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "appointment_id": "={{ $('Decide Action').first().json.appointment_id }}",
+            "outcome": "={{ $('Decide Action').first().json.mark }}",
+            "outcome_at": "={{ $now.setZone('Asia/Manila').toISO() }}",
+            "status": "={{ $('Decide Action').first().json.mark }}"
+          }
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "operation": "update",
+        "options": {
+          "cellFormat": "RAW"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "appointments"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    },
+    {
+      "id": "039f0817-05b0-43c5-a53a-22ff01d55026",
+      "name": "No-show?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        1400
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $('Decide Action').first().json.mark === 'no_show' && $('Decide Action').first().json.patient_found }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "81bbf3a2-3b81-4bd4-8bb3-6fd5bca7b4eb",
+      "name": "Update No-show Count",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2440,
+        1320
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "patient_id"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "patient_id",
+              "id": "patient_id",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "no_show_count",
+              "id": "no_show_count",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "deposit_required",
+              "id": "deposit_required",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "deposit_required": "={{ $('Decide Action').first().json.deposit_required ? 'TRUE' : 'FALSE' }}",
+            "no_show_count": "={{ String($('Decide Action').first().json.no_show_count) }}",
+            "patient_id": "={{ $('Decide Action').first().json.patient_id }}"
+          }
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "operation": "update",
+        "options": {
+          "cellFormat": "RAW"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "patients"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets - Kel"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Patient Link": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Appointments": {
+      "main": [
+        [
+          {
+            "node": "Read Waitlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Waitlist": {
+      "main": [
+        [
+          {
+            "node": "Read Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Slots": {
+      "main": [
+        [
+          {
+            "node": "Read Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide Action": {
+      "main": [
+        [
+          {
+            "node": "Route Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Action": {
+      "main": [
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Re-check New Slot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Re-check Offered Slot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reset Waitlist Offer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Attendance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Page": {
+      "main": [
+        [
+          {
+            "node": "Show Page to Patient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Confirmed": {
+      "main": [
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Cancelled": {
+      "main": [
+        [
+          {
+            "node": "Free Cancelled Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free Cancelled Slot": {
+      "main": [
+        [
+          {
+            "node": "Delete Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-check New Slot": {
+      "main": [
+        [
+          {
+            "node": "New Slot Still Free?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Slot Still Free?": {
+      "main": [
+        [
+          {
+            "node": "Book New Slot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Book New Slot": {
+      "main": [
+        [
+          {
+            "node": "Free Old Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free Old Slot": {
+      "main": [
+        [
+          {
+            "node": "Move Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move Appointment": {
+      "main": [
+        [
+          {
+            "node": "Move Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-check Offered Slot": {
+      "main": [
+        [
+          {
+            "node": "Offered Slot Still Free?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offered Slot Still Free?": {
+      "main": [
+        [
+          {
+            "node": "Generate Claim Token (UUID)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reset Waitlist Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Claim Token (UUID)": {
+      "main": [
+        [
+          {
+            "node": "Create Claim Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Claim Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Book Claimed Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Book Claimed Slot": {
+      "main": [
+        [
+          {
+            "node": "Save Claimed Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Claimed Appointment": {
+      "main": [
+        [
+          {
+            "node": "Mark Waitlist Claimed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Waitlist Claimed": {
+      "main": [
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Waitlist Offer": {
+      "main": [
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Show Page to Patient": {
+      "main": [
+        [
+          {
+            "node": "Needs Follow-up?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Follow-up?": {
+      "main": [
+        [
+          {
+            "node": "Build Patient Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Patient Email": {
+      "main": [
+        [
+          {
+            "node": "Send Patient Email (03s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Patient Email (03s)": {
+      "main": [
+        [
+          {
+            "node": "Slot Freed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot Freed?": {
+      "main": [
+        [
+          {
+            "node": "Backfill Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell Staff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backfill Input": {
+      "main": [
+        [
+          {
+            "node": "Run Waitlist Backfill (03w)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Waitlist Backfill (03w)": {
+      "main": [
+        [
+          {
+            "node": "Tell Staff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tell Staff": {
+      "main": [
+        [
+          {
+            "node": "Log Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Services": {
+      "main": [
+        [
+          {
+            "node": "Read Patients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Patients": {
+      "main": [
+        [
+          {
+            "node": "Decide Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Attendance": {
+      "main": [
+        [
+          {
+            "node": "No-show?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No-show?": {
+      "main": [
+        [
+          {
+            "node": "Update No-show Count",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update No-show Count": {
+      "main": [
+        [
+          {
+            "node": "Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}
