@@ -1,0 +1,199 @@
+{
+  "name": "04t - Kalma KB Retrieval Test",
+  "nodes": [
+    {
+      "id": "5760448e-fb23-4e1c-8107-1f6accdfb834",
+      "name": "Sticky Note 399795c2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        448,
+        512
+      ],
+      "parameters": {
+        "content": "## 04t · Kalma KB retrieval test\n5 questions (English, Bisaya, Tagalog + 1 knowledge gap) are searched by meaning. Each must return the right Google Doc first. The gap question shows how far the closest chunk is when the KB has NO answer, which sets the \"I don't know\" threshold for the agent.",
+        "color": 4
+      }
+    },
+    {
+      "id": "a66d4012-2b23-4aa7-b0a0-02633f9f0219",
+      "name": "Run Retrieval Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a8825d0b-0828-447a-b4ac-972c7228b68a",
+      "name": "Test Questions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// expect = the doc titles that SHOULD come back first. 'GAP' = the KB has no answer.\nreturn [\n  { q: 'Pwede ba mobayad og GCash?', lang: 'ceb', expect: ['KB-01 Clinic Info', 'KB-04 FAQ'] },\n  { q: 'What should I do before laser hair removal?', lang: 'en', expect: ['KB-02 Services Guide'] },\n  { q: 'Unsaon pag-cancel sa akong appointment?', lang: 'ceb', expect: ['KB-03 Policies', 'KB-04 FAQ'] },\n  { q: 'Buntis po ako, pwede ba ako magpa-chemical peel?', lang: 'tl', expect: ['KB-05 Safety and Consultation', 'KB-02 Services Guide'] },\n  { q: 'Do you have a student discount?', lang: 'en', expect: ['GAP'] }\n].map((x, i) => ({ json: { n: i + 1, ...x } }));"
+      }
+    },
+    {
+      "id": "a2c0c615-0cc6-4afd-b1f6-45290a0858f5",
+      "name": "Search Knowledge Base (top 2)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        112
+      ],
+      "parameters": {
+        "mode": "load",
+        "tableName": "kb_chunks",
+        "prompt": "={{ $json.q }}",
+        "topK": 2,
+        "includeDocumentMetadata": true,
+        "options": {
+          "skipInitializationCheck": true,
+          "columnNames": {
+            "values": {
+              "idColumnName": "id",
+              "vectorColumnName": "embedding",
+              "contentColumnName": "text",
+              "metadataColumnName": "metadata"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Kalma Supabase"
+        }
+      }
+    },
+    {
+      "id": "64da9285-983a-43cb-af27-4a4903455084",
+      "name": "Gemini Embeddings (query)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        528,
+        336
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "name": "Gemini - Kel Lab"
+        }
+      }
+    },
+    {
+      "id": "70d41cff-85ce-48e0-acb2-d060f20f5d6f",
+      "name": "Grade Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        112
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The load node returns topK items per question, in question order.\n// score = cosine DISTANCE (0 = same meaning; bigger = less related).\nconst qs = $('Test Questions').all().map((i) => i.json);\nconst hits = $input.all().map((i) => i.json);\nconst K = 2;\nconst rows = qs.map((q, idx) => {\n  const top = hits.slice(idx * K, idx * K + K);\n  const best = top[0] || {};\n  const title = ((best.document || {}).metadata || {}).title || 'none';\n  const dist = Math.round(Number(best.score || 1) * 1000) / 1000;\n  const pass = q.expect[0] === 'GAP' ? true : q.expect.includes(title);\n  return { n: q.n, lang: q.lang, q: q.q, top_doc: title, distance: dist, second_doc: (((top[1] || {}).document || {}).metadata || {}).title || 'none', expect: q.expect.join(' / '), pass };\n});\nconst answered = rows.filter((r) => r.expect !== 'GAP').map((r) => r.distance);\nconst gap = rows.find((r) => r.expect === 'GAP');\nconst lines = ['Kalma KB retrieval test'];\nfor (const r of rows) lines.push(r.n + '. [' + r.lang + '] ' + (r.pass ? 'PASS' : 'FAIL') + ' top=' + r.top_doc + ' d=' + r.distance);\nlines.push('Answerable questions: worst distance ' + Math.max(...answered) + '. Gap question distance ' + gap.distance + '.');\nlines.push('Execution ' + $execution.id);\nreturn [{ json: { rows, text: lines.join('\\n').replace(/[_*\\[\\]`]/g, ' '), worst_answerable: Math.max(...answered), gap_distance: gap.distance } }];"
+      }
+    },
+    {
+      "id": "fa77f00b-7aed-42e5-803c-8ccc3d72d6f9",
+      "name": "Send Results (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1024,
+        112
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Kalma Clinic Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Retrieval Test": {
+      "main": [
+        [
+          {
+            "node": "Test Questions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Questions": {
+      "main": [
+        [
+          {
+            "node": "Search Knowledge Base (top 2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Knowledge Base (top 2)": {
+      "main": [
+        [
+          {
+            "node": "Grade Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Embeddings (query)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Search Knowledge Base (top 2)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Grade Results": {
+      "main": [
+        [
+          {
+            "node": "Send Results (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

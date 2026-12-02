@@ -1,0 +1,206 @@
+{
+  "name": "04d - Kalma Weekly Front-Desk Report",
+  "nodes": [
+    {
+      "id": "9860c668-945b-4942-85e8-3d59a5b0208b",
+      "name": "Sticky Note 1943d756",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        384,
+        192
+      ],
+      "parameters": {
+        "content": "## 04d · Kalma Weekly Front-Desk Report\nchat_turns + handoffs → counts, top topics, hand-offs by reason, **knowledge gaps** (hand-offs with reason no_answer) → Telegram.\nNo AI: every number is a SQL count. Schedule stays **unpublished** during the trial; use Run Report Now.",
+        "color": 4
+      }
+    },
+    {
+      "id": "394494b4-2467-49b7-ba5c-bfd2dc870f6c",
+      "name": "Run Report Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "52601d90-1c92-4daf-9327-dc0a44a6b3eb",
+      "name": "Report Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "DAYS",
+              "value": 7,
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "02631133-6d41-4f61-b068-cbb7e880cef4",
+      "name": "Weekly Numbers (Postgres)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with t as (select * from public.chat_turns where received_at >= now() - make_interval(days => $1::int) and route <> 'setup_check'),\nh as (select * from public.handoffs where created_at >= now() - make_interval(days => $1::int))\nselect\n  (select count(*) from t)::int as turns,\n  (select count(distinct session_id) from t)::int as sessions,\n  (select coalesce(json_object_agg(route, n), '{}'::json) from (select route, count(*) n from t group by route) x) as by_route,\n  (select coalesce(json_object_agg(tool, n), '{}'::json) from (select unnest(tools_used) tool, count(*) n from t group by 1) y) as by_tool,\n  (select count(*) from t where booking_requested)::int as bookings,\n  (select count(*) from t where output_blocked)::int as blocked,\n  (select coalesce(round(avg(latency_ms) / 1000.0, 1), 0) from t where route = 'agent') as avg_reply_s,\n  (select coalesce(json_object_agg(reason, n), '{}'::json) from (select reason, count(*) n from h group by reason) z) as handoffs_by_reason,\n  (select count(*) from h where status = 'open')::int as open_handoffs,\n  (select coalesce(json_agg(g.summary), '[]'::json) from (select summary from h where reason = 'no_answer' order by created_at desc limit 10) g) as gaps,\n  (select coalesce(json_agg(b.msg), '[]'::json) from (select user_message_sanitized msg from t where output_blocked or route = 'ai_error' order by received_at desc limit 5) b) as problems;",
+        "options": {
+          "queryReplacement": "={{ [ $('Report Settings').first().json.DAYS ] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Kalma Supabase"
+        }
+      }
+    },
+    {
+      "id": "4b0cad89-1218-4f18-86a3-7fb412fe4fd0",
+      "name": "Build Report Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Plain-text report for the clinic owner. Every number is a database count.\nconst d = $input.first().json;\nconst days = $('Report Settings').first().json.DAYS;\nconst pairs = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => '  - ' + k + ': ' + v).join('\\n') || '  - none';\nconst LABEL = { search_clinic_knowledge: 'policies / prep / FAQ', get_services_and_prices: 'prices', check_open_slots: 'open slots', request_booking: 'booking requests', handoff_to_staff: 'hand-offs' };\nconst tools = Object.fromEntries(Object.entries(d.by_tool || {}).map(([k, v]) => [LABEL[k] || k, v]));\nconst r = d.by_route || {};\nconst gaps = (d.gaps || []).filter(Boolean);\nconst lines = [\n  'Kalma AI Front Desk - last ' + days + ' days',\n  '',\n  'Chats: ' + d.sessions + ' conversations, ' + d.turns + ' patient messages',\n  'Answered by the assistant: ' + (r.agent || 0) + ' | emergencies: ' + (r.emergency || 0) + ' | blocked attempts: ' + (r.guardrail_block || 0) + ' | message limit hit: ' + (r.session_limit || 0) + ' | AI errors: ' + (r.ai_error || 0),\n  'Booking requests sent to staff: ' + d.bookings,\n  'Average reply time: ' + d.avg_reply_s + ' s',\n  '',\n  'What patients asked about (tool use):',\n  pairs(tools),\n  '',\n  'Hand-offs to staff (' + d.open_handoffs + ' still open):',\n  pairs(d.handoffs_by_reason),\n  '',\n  'Knowledge gaps (questions the documents could not answer):',\n  gaps.length ? gaps.map((g, i) => '  ' + (i + 1) + '. ' + g).join('\\n') : '  - none this week',\n  gaps.length ? 'Action: add these answers to the FAQ doc, then re-run 04i ingestion.' : null,\n  d.blocked ? 'Replies stopped by the price/promise check: ' + d.blocked + ' (see chat_turns notes)' : null\n].filter((x) => x !== null);\nconst text = lines.join('\\n').replace(/[_*\\[\\]`<>]/g, ' ');\nreturn [{ json: { text, gaps: gaps.length, turns: d.turns } }];"
+      }
+    },
+    {
+      "id": "41e91a59-2de5-482d-aeff-e7f13e8a89a5",
+      "name": "Send Report (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Kalma Clinic Bot"
+        }
+      }
+    },
+    {
+      "id": "dd9fc22c-95d7-4a2c-853a-82e7603869d9",
+      "name": "Every Monday 8 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Report Now": {
+      "main": [
+        [
+          {
+            "node": "Report Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report Settings": {
+      "main": [
+        [
+          {
+            "node": "Weekly Numbers (Postgres)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Numbers (Postgres)": {
+      "main": [
+        [
+          {
+            "node": "Build Report Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report Text": {
+      "main": [
+        [
+          {
+            "node": "Send Report (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday 8 AM": {
+      "main": [
+        [
+          {
+            "node": "Report Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}
