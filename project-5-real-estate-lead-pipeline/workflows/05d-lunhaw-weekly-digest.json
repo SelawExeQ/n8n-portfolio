@@ -1,0 +1,302 @@
+{
+  "name": "05d - Lunhaw Weekly Digest",
+  "nodes": [
+    {
+      "id": "4208b1b1-acc4-4171-a690-4d865e21f0ea",
+      "name": "Sticky Note 2783afe3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        608,
+        192
+      ],
+      "parameters": {
+        "content": "## 05d · Weekly broker digest\nEvery Monday 8 AM (Manila). One SQL call (realty.weekly_digest) gives all numbers: new leads by source and tier, Hot response times, per-agent offers / accepted / missed, nurture results, leads that need attention. Short version to Telegram, full tables by email. TEST_MODE: both go to Kel.",
+        "color": 3
+      }
+    },
+    {
+      "id": "41d4915a-f218-4aad-b42e-e98f43ce3286",
+      "name": "Run Now (Manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "2824137f-f9b6-42f7-826e-61f77caa82e7",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "TEST_MODE",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "d2",
+              "name": "BROKER_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "d3",
+              "name": "BROKER_EMAIL",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "d4",
+              "name": "DAYS",
+              "value": 7,
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "910aebdf-244d-4cb4-bceb-67c72dd40bfa",
+      "name": "Get Digest Numbers",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.weekly_digest($1::int) as d;",
+        "options": {
+          "queryReplacement": "={{ [$json.DAYS] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "3224815f-edd2-4cbb-a10c-6bfd524327be",
+      "name": "Build Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Every number comes from realty.weekly_digest() (SQL). No AI: a broker report must be exact.\nconst S = $('Settings').first().json;\nlet d = $input.first().json.d; if (typeof d === 'string') d = JSON.parse(d);\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst day = (t) => new Date(t).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });\nconst kv = (o) => Object.keys(o || {}).map(function (k) { return k.replace(/_/g, ' ') + ' ' + o[k]; }).join(' · ') || 'none';\nconst h = d.hot || {}, n = d.nurture || {};\nconst pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-';\n\n// Short version for Telegram\nconst t = [];\nt.push('📊 <b>Lunhaw weekly digest</b> (' + esc(day(d.from)) + ' to ' + esc(day(d.to)) + ')');\nt.push('New leads: <b>' + d.new_leads + '</b> (' + esc(kv(d.by_tier)) + ')');\nt.push('Sources: ' + esc(kv(d.by_source)));\nt.push('Hot offers: ' + h.offered_leads + ' leads, ' + h.accepted + ' accepted' + (h.avg_minutes_to_accept !== null ? ', avg ' + h.avg_minutes_to_accept + ' min' : '') + ', ' + h.escalated_to_broker + ' went to broker');\nt.push('Nurture: ' + n.emails_sent + ' emails, ' + n.listing_views + ' views, ' + n.viewing_requests + ' viewing requests, ' + n.replies + ' replies, ' + n.promoted + ' promoted, ' + n.unsubscribed + ' unsubscribed');\nconst slow = (d.agents || []).filter(function (a) { return a.timeouts > 0; }).map(function (a) { return a.name + ' (' + a.timeouts + ')'; });\nif (slow.length) t.push('⏰ Missed offers: ' + esc(slow.join(', ')));\nif ((d.needs_attention || []).length) t.push('⚠️ Needs attention: ' + esc(d.needs_attention.map(function (x) { return x.lead_code; }).join(', ')));\nt.push('Full report sent by email.');\n\n// Long version for email\nconst row = (cells, th) => '<tr>' + cells.map(function (c) { return (th ? '<th' : '<td') + ' style=\"border:1px solid #ddd;padding:6px 8px;text-align:left\">' + esc(c) + (th ? '</th>' : '</td>'); }).join('') + '</tr>';\nconst table = (head, rows) => '<table style=\"border-collapse:collapse;font-size:14px\">' + row(head, true) + rows.map(function (r) { return row(r); }).join('') + '</table>';\nconst e = [];\ne.push('<h2 style=\"color:#0f766e\">Lunhaw Realty · weekly pipeline digest</h2>');\ne.push('<p>' + esc(day(d.from)) + ' to ' + esc(day(d.to)) + ' (last ' + d.days + ' days)</p>');\ne.push('<h3>1. New leads: ' + d.new_leads + '</h3>' + table(['Group', 'Count'], Object.keys(d.by_source || {}).map(function (k) { return ['Source: ' + k.replace(/_/g, ' '), d.by_source[k]]; }).concat(Object.keys(d.by_tier || {}).map(function (k) { return ['Tier: ' + k, d.by_tier[k]]; }))));\ne.push('<h3>2. Hot lead response</h3>' + table(['Measure', 'Value'], [['Hot leads offered', h.offered_leads], ['Accepted', h.accepted], ['Average minutes to accept', h.avg_minutes_to_accept === null ? '-' : h.avg_minutes_to_accept], ['Sent to broker (nobody accepted)', h.escalated_to_broker]]));\ne.push('<h3>3. Agents</h3>' + table(['Agent', 'Offers', 'Accepted', 'Passed', 'Missed (timeout)', 'Accept rate', 'Avg min to accept', 'Warm/Cold assigned'], (d.agents || []).map(function (a) { return [a.name, a.offers, a.accepted, a.passed, a.timeouts, pct(a.accepted, a.offers), a.avg_min_to_accept === null ? '-' : a.avg_min_to_accept, a.auto_assigned]; })));\ne.push('<h3>4. Nurture emails</h3>' + table(['Measure', 'Count'], [['Acknowledgement emails', n.ack_emails_sent], ['Nurture emails sent', n.emails_sent], ['Listing views', n.listing_views], ['Viewing requests', n.viewing_requests], ['Replies', n.replies], ['Leads promoted to a higher tier', n.promoted], ['Unsubscribed / not interested', n.unsubscribed], ['Scanner clicks ignored', n.scanner_clicks_ignored]]));\nconst na = d.needs_attention || [];\ne.push('<h3>5. Needs your attention (' + na.length + ')</h3>' + (na.length ? table(['Lead', 'Tier', 'Score', 'Status', 'Why'], na.map(function (x) { return [x.lead_code, x.tier, x.score, x.status, x.why]; })) : '<p>Nothing. 🎉</p>'));\ne.push('<p style=\"color:#888;font-size:12px\">Numbers come straight from the database (realty.weekly_digest). Lunhaw Realty is a fictional brokerage in an n8n portfolio project.</p>');\n\nreturn [{ json: { telegram: t.join('\\n'), subject: (S.TEST_MODE ? '[TEST] ' : '') + 'Lunhaw weekly digest: ' + d.new_leads + ' new leads, ' + h.accepted + ' Hot accepted', html: e.join('\\n'), chat_id: S.BROKER_CHAT_ID } }];"
+      }
+    },
+    {
+      "id": "f231c28f-1133-4a9d-8c18-d5f1b15675d8",
+      "name": "Send to Broker (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.telegram }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    },
+    {
+      "id": "37e6e311-9289-4785-a1e8-35381d29649c",
+      "name": "Get Test Inbox (Gmail profile)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "5920e0ae-3d5d-483d-9f4b-9d24de6ae3bc",
+      "name": "Send Digest Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "authentication": "oAuth2",
+        "sendTo": "={{ $('Settings').first().json.TEST_MODE || !$('Settings').first().json.BROKER_EMAIL ? $json.emailAddress : $('Settings').first().json.BROKER_EMAIL }}",
+        "subject": "={{ $('Build Digest').first().json.subject }}",
+        "emailType": "html",
+        "message": "={{ $('Build Digest').first().json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Lunhaw Realty (demo)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "4d84bb52-326c-4549-85dc-75e45567f2ff",
+      "name": "Every Monday 8 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Now (Manual)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Get Digest Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Digest Numbers": {
+      "main": [
+        [
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "node": "Send to Broker (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Broker (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Get Test Inbox (Gmail profile)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Test Inbox (Gmail profile)": {
+      "main": [
+        [
+          {
+            "node": "Send Digest Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday 8 AM": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

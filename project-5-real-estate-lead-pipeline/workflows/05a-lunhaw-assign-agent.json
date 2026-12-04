@@ -1,0 +1,984 @@
+{
+  "name": "05a - Lunhaw Assign Agent",
+  "nodes": [
+    {
+      "id": "9eb212f8-55ea-46f1-8571-92d568087b53",
+      "name": "Sticky Note 79727782",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1728,
+        592
+      ],
+      "parameters": {
+        "content": "## 05a · Assign agent\nCalled by the engine (no waiting). Warm/Cold → round-robin agent right away (Warm gets a Telegram note with contact details). Hot → offer with Accept / Pass buttons and a deadline (HOT_SLA_MINUTES). Pass or no answer → next agent (max MAX_OFFERS), then the broker. Phone and email are revealed only after Accept. TEST_MODE: every message goes to Kel’s chat.",
+        "color": 4
+      }
+    },
+    {
+      "id": "42f56a9d-7115-4754-bb3c-0ae3c3385aaa",
+      "name": "Sticky Note 8461b54c",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1728,
+        848
+      ],
+      "parameters": {
+        "content": "## Data\nrealty.offer_lead() = assign_next_agent() (row lock, round-robin) + assignments row + lead status. realty.record_offer() = accepted / declined / timeout + minutes to respond (for the weekly digest). realty.escalate_lead() = needs_review for the broker.",
+        "color": 6
+      }
+    },
+    {
+      "id": "d9911953-99c0-4bd0-8526-bc43a7060976",
+      "name": "Assign Request",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        128
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "cd2430e7-183c-4964-8e4b-5b323377d127",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        128
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "TEST_MODE",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "a2",
+              "name": "BROKER_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "HOT_SLA_MINUTES",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "a4",
+              "name": "MAX_OFFERS",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9e63a6a2-3c26-4b65-a788-992489e021f4",
+      "name": "Load Lead Card",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.lead_card($1::bigint) as c;",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "45721b5b-255b-421c-944b-0ba907fd269b",
+      "name": "Decide Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        128
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Hot -> offer with an Accept button and a deadline. Warm/Cold -> assign directly. Some leads are skipped.\nlet c = $input.first().json.c;\nif (typeof c === 'string') c = JSON.parse(c);\nconst L = c && c.lead;\nlet route = 'offer', why = '';\nif (!L) { route = 'skip'; why = 'lead not found'; }\nelse if (['quarantined', 'unsubscribed', 'won', 'lost'].includes(L.status)) { route = 'skip'; why = 'status ' + L.status; }\nelse if (c.open_offer) { route = 'skip'; why = 'an offer is already waiting for ' + c.open_offer.agent_id; }\nelse if (L.agent_id && ['assigned', 'accepted', 'contacted', 'viewing_set', 'nurturing'].includes(L.status)) { route = 'skip'; why = 'already assigned to ' + L.agent_id; }\nelse if (L.tier !== 'hot') route = 'auto';\nreturn [{ json: { route, why, lead_id: L ? L.lead_id : null, lead_code: L ? L.lead_code : null, tier: L ? L.tier : null,\n  card: c, attempt: 0, exclude: [], tried: [] } }];"
+      }
+    },
+    {
+      "id": "6fd9b32f-0712-4136-9e92-ba8ed6385ecc",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        896,
+        112
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "skip",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "skip"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "auto",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "auto"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "offer",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "offer"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1dca6c06-57e4-4161-b07c-e03aa2619788",
+      "name": "Log Skipped",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into realty.run_log (workflow, execution_id, status, detail) values ('05a - Lunhaw Assign Agent', $1, 'skipped', $2::jsonb) returning id;",
+        "options": {
+          "queryReplacement": "={{ [$execution.id, JSON.stringify({ lead_id: $json.lead_id, lead_code: $json.lead_code, why: $json.why })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "4fa01aad-4f6c-4e00-a98c-ecf2376a8fde",
+      "name": "Assign Directly",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        192
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.offer_lead($1::bigint, $2::text[], 1, false, null, $3) as o;",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, '{}', $execution.id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "0d899509-11e4-4442-8174-c358227c418e",
+      "name": "Build Assignment Note",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Warm: tell the agent (with contact details). Cold: assigned silently; nurture emails do the work (5.6).\nconst LBL = {\n  intent: { buy: 'buy', rent: 'rent', invest: 'invest', sell: 'sell', other: 'other' },\n  property_type: { condo: 'condo', house_lot: 'house and lot', lot: 'lot', rental: 'rental' },\n  timeline: { '0_30_days': 'within 30 days', '1_3_months': '1-3 months', '3_6_months': '3-6 months', later: 'later / just looking' },\n  financing: { cash: 'cash', bank_preapproved: 'bank loan, pre-approved', bank_or_pagibig: 'bank or Pag-IBIG (not yet approved)' }\n};\nconst peso = (n) => { n = Number(n); return n > 0 ? 'PHP ' + (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + 'M' : Math.round(n / 1000) + 'k') : ''; };\nconst lab = (k, v) => (LBL[k] && LBL[k][v]) || '';\nconst summary = (c) => {\n  const L = c.lead; const out = [];\n  const parts = String(L.full_name || '').split(' ');\n  out.push('Who: ' + parts[0] + (parts.length > 1 ? ' ' + parts[parts.length - 1][0] + '.' : '') + (L.is_ofw ? ' (OFW)' : '') + ', via ' + String(L.last_source).replace('_', ' '));\n  const want = [lab('intent', L.intent), lab('property_type', L.property_type)].filter(Boolean).join(' ');\n  if (want || L.preferred_area) out.push('Wants: ' + (want || 'property') + (L.preferred_area ? ' in ' + L.preferred_area : ''));\n  const bud = L.budget_min_php && L.budget_max_php ? peso(L.budget_min_php) + ' - ' + peso(L.budget_max_php) : (L.budget_max_php ? 'up to ' + peso(L.budget_max_php) : (L.budget_min_php ? 'from ' + peso(L.budget_min_php) : ''));\n  if (bud) out.push('Budget: ' + bud);\n  if (lab('timeline', L.timeline)) out.push('Timeline: ' + lab('timeline', L.timeline));\n  if (lab('financing', L.financing)) out.push('Financing: ' + lab('financing', L.financing));\n  if (L.wants_viewing) out.push('Asked for a viewing');\n  if (c.listing) out.push('Listing: ' + c.listing.listing_code + ' ' + c.listing.title + ', ' + (peso(c.listing.price_php) || peso(c.listing.monthly_rent_php) + '/month') + ' (' + c.listing.status + ')');\n  if (c.inquiry && c.inquiry.message_masked) out.push('Message: \"' + String(c.inquiry.message_masked).replace(/\\s+/g, ' ').slice(0, 280) + '\"');\n  if (L.needs_review) out.push('Note: flagged for review (data conflict or AI could not read the message)');\n  return out;\n};\nconst S = $('Settings').first().json;\nconst d = $('Decide Route').first().json;\nlet o = $input.first().json.o; if (typeof o === 'string') o = JSON.parse(o);\nconst c = d.card; const L = c.lead;\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst lines = [];\nif (S.TEST_MODE) lines.push('[TEST: for ' + (o.agent_name || 'no agent') + ']');\nlines.push((L.tier === 'warm' ? 'WARM' : 'COLD') + ' lead ' + L.lead_code + ' (score ' + L.score + ') is now yours, ' + (o.agent_name || '') + '.');\nlines.push(...summary(c));\nlines.push('Phone: ' + (L.phone_e164 || '-') + '  Email: ' + (L.email_norm || '-'));\nlines.push('Follow up within 1 business day. Nurture emails will keep them warm.');\nreturn [{ json: { notify: !!o.found && L.tier === 'warm', chat_id: S.TEST_MODE ? S.BROKER_CHAT_ID : ((c.agent && c.agent.telegram_chat_id) || S.BROKER_CHAT_ID),\n  text: esc(lines.join('\\n')), assigned: o } }];"
+      }
+    },
+    {
+      "id": "8a4b39cd-1145-47e9-b34d-2bf7f441fb13",
+      "name": "Tell Agent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        192
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.notify }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "042cd78e-51e6-4072-9367-4d9476935c04",
+      "name": "Tell Agent (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        192
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    },
+    {
+      "id": "2b95a113-9bbe-4c81-bfc3-9c49ebbb8446",
+      "name": "Next Offer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        400
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Loop counter. First pass comes from Decide Route, later passes from \"Prepare Next Offer\".\nconst j = $input.first().json;\nreturn [{ json: { lead_id: j.lead_id, lead_code: j.lead_code, card: j.card, exclude: j.exclude || [], tried: j.tried || [], attempt: (j.attempt || 0) + 1 } }];"
+      }
+    },
+    {
+      "id": "1aeb1b3e-32de-4102-983b-a61ecd51b58f",
+      "name": "Offer to Next Agent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1344,
+        384
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.offer_lead($1::bigint, $2::text[], $3::int, true, $4::int, $5) as o;",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, '{' + $json.exclude.join(',') + '}', $json.attempt, $('Settings').first().json.HOT_SLA_MINUTES, $execution.id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "ccded96f-bf2b-4997-8cf4-7dfbb110931a",
+      "name": "Build Offer Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        384
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The offer hides phone and email: the agent gets them only after tapping Accept.\nconst LBL = {\n  intent: { buy: 'buy', rent: 'rent', invest: 'invest', sell: 'sell', other: 'other' },\n  property_type: { condo: 'condo', house_lot: 'house and lot', lot: 'lot', rental: 'rental' },\n  timeline: { '0_30_days': 'within 30 days', '1_3_months': '1-3 months', '3_6_months': '3-6 months', later: 'later / just looking' },\n  financing: { cash: 'cash', bank_preapproved: 'bank loan, pre-approved', bank_or_pagibig: 'bank or Pag-IBIG (not yet approved)' }\n};\nconst peso = (n) => { n = Number(n); return n > 0 ? 'PHP ' + (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + 'M' : Math.round(n / 1000) + 'k') : ''; };\nconst lab = (k, v) => (LBL[k] && LBL[k][v]) || '';\nconst summary = (c) => {\n  const L = c.lead; const out = [];\n  const parts = String(L.full_name || '').split(' ');\n  out.push('Who: ' + parts[0] + (parts.length > 1 ? ' ' + parts[parts.length - 1][0] + '.' : '') + (L.is_ofw ? ' (OFW)' : '') + ', via ' + String(L.last_source).replace('_', ' '));\n  const want = [lab('intent', L.intent), lab('property_type', L.property_type)].filter(Boolean).join(' ');\n  if (want || L.preferred_area) out.push('Wants: ' + (want || 'property') + (L.preferred_area ? ' in ' + L.preferred_area : ''));\n  const bud = L.budget_min_php && L.budget_max_php ? peso(L.budget_min_php) + ' - ' + peso(L.budget_max_php) : (L.budget_max_php ? 'up to ' + peso(L.budget_max_php) : (L.budget_min_php ? 'from ' + peso(L.budget_min_php) : ''));\n  if (bud) out.push('Budget: ' + bud);\n  if (lab('timeline', L.timeline)) out.push('Timeline: ' + lab('timeline', L.timeline));\n  if (lab('financing', L.financing)) out.push('Financing: ' + lab('financing', L.financing));\n  if (L.wants_viewing) out.push('Asked for a viewing');\n  if (c.listing) out.push('Listing: ' + c.listing.listing_code + ' ' + c.listing.title + ', ' + (peso(c.listing.price_php) || peso(c.listing.monthly_rent_php) + '/month') + ' (' + c.listing.status + ')');\n  if (c.inquiry && c.inquiry.message_masked) out.push('Message: \"' + String(c.inquiry.message_masked).replace(/\\s+/g, ' ').slice(0, 280) + '\"');\n  if (L.needs_review) out.push('Note: flagged for review (data conflict or AI could not read the message)');\n  return out;\n};\nconst S = $('Settings').first().json;\nconst st = $('Next Offer').first().json;\nlet o = $input.first().json.o; if (typeof o === 'string') o = JSON.parse(o);\nconst c = st.card; const L = c.lead;\nconst lines = [];\nif (S.TEST_MODE) lines.push('[TEST: for ' + (o.agent_name || '-') + ']');\nlines.push('HOT LEAD ' + L.lead_code + ' - score ' + L.score);\nlines.push('Offer ' + st.attempt + ' of ' + S.MAX_OFFERS + '. Accept within ' + S.HOT_SLA_MINUTES + ' min or it goes to the next agent.');\nlines.push('');\nlines.push(...summary(c));\nconst why = (c.reasons || []).filter((r) => r.points > 0).slice(0, 4).map((r) => r.why + ' +' + r.points).join('; ');\nif (why) lines.push('Why Hot: ' + why);\nlines.push('Phone and email are sent to you after you accept.');\nconst text = lines.join('\\n').replace(/[_*\\[\\]`]/g, ' ').slice(0, 3500);\nreturn [{ json: { ...st, offer: o, found: !!o.found, agent_id: o.agent_id, agent_name: o.agent_name, assignment_id: o.assignment_id,\n  chat_id: S.TEST_MODE ? S.BROKER_CHAT_ID : ((o.agent_id && c.agent && c.agent.telegram_chat_id) || S.BROKER_CHAT_ID), text } }];"
+      }
+    },
+    {
+      "id": "938c883b-6c7f-4f9a-85ec-dc027a2fd4a4",
+      "name": "Agent Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        384
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.found }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c2d15c03-a3e2-4f3c-b8d6-9592fa93c55b",
+      "name": "Ask Agent to Accept (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2016,
+        336
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "chatId": "={{ $json.chat_id }}",
+        "message": "={{ $json.text }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "✅ Accept lead",
+            "disapproveLabel": "↪️ Pass to next agent"
+          }
+        },
+        "options": {
+          "appendAttribution": false,
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": "={{ $('Settings').first().json.HOT_SLA_MINUTES }}",
+              "resumeUnit": "minutes"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    },
+    {
+      "id": "c5f6cede-4464-4680-9967-b8105f2517b6",
+      "name": "Read Agent Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        336
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// approved true = Accept, false = Pass, nothing before the deadline = timeout.\nconst st = $('Build Offer Text').first().json;\nconst d = ($input.first().json || {}).data || {};\nconst outcome = d.approved === true ? 'accepted' : (d.approved === false ? 'declined' : 'timeout');\nreturn [{ json: { ...st, outcome } }];"
+      }
+    },
+    {
+      "id": "10eecf1e-7e27-41a1-aa44-0f70ee7e0d4f",
+      "name": "Record Agent Decision",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2464,
+        336
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.record_offer($1::bigint, $2, $3) as r;",
+        "options": {
+          "queryReplacement": "={{ [$json.assignment_id, $json.outcome, $execution.id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "331a4345-51e9-46fb-9c57-e80bd812897c",
+      "name": "What Next?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        336
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = $('Settings').first().json;\nconst st = $('Read Agent Decision').first().json;\nlet r = $input.first().json.r; if (typeof r === 'string') r = JSON.parse(r);\nconst tried = [...(st.tried || []), { agent_id: st.agent_id, agent_name: st.agent_name, outcome: st.outcome, minutes: r.minutes }];\nconst exclude = [...(st.exclude || []), st.agent_id];\nconst next = st.outcome === 'accepted' ? 'accepted' : (st.attempt < S.MAX_OFFERS ? 'retry' : 'escalate');\nreturn [{ json: { ...st, tried, exclude, minutes: r.minutes, next } }];"
+      }
+    },
+    {
+      "id": "cfeeb3cf-8f77-4a53-b29c-8d112aa49ac5",
+      "name": "Accepted / Retry / Broker",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2912,
+        320
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "accepted",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.next }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "accepted"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "retry",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.next }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "retry"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "escalate",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.next }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "escalate"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d35efbb8-ed3e-4930-a67a-dd7821338edc",
+      "name": "Build Contact Card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3136,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = $('Settings').first().json;\nconst st = $input.first().json; const L = st.card.lead;\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst lines = [];\nif (S.TEST_MODE) lines.push('[TEST: for ' + st.agent_name + ']');\nlines.push('You accepted ' + L.lead_code + ' in ' + st.minutes + ' min. Thank you!');\nlines.push('Name: ' + L.full_name);\nlines.push('Phone: ' + (L.phone_e164 || '-'));\nlines.push('Email: ' + (L.email_norm || '-'));\nlines.push('Please call or message within 15 minutes. Hot leads go cold fast.');\nreturn [{ json: { chat_id: st.chat_id, text: esc(lines.join('\\n')) } }];"
+      }
+    },
+    {
+      "id": "060af8ba-ea77-4da7-8d58-e811e7db35f9",
+      "name": "Send Contact to Agent (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3360,
+        96
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    },
+    {
+      "id": "ca478138-7480-4da0-9ddc-e4893fcd0e36",
+      "name": "Prepare Next Offer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3136,
+        400
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Back to \"Next Offer\" with this agent excluded.\nconst st = $input.first().json;\nreturn [{ json: { lead_id: st.lead_id, lead_code: st.lead_code, card: st.card, exclude: st.exclude, tried: st.tried, attempt: st.attempt } }];"
+      }
+    },
+    {
+      "id": "a38bdc32-7e39-4e9e-a0a5-9f6531914e70",
+      "name": "Escalate to Broker (DB)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        3136,
+        592
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.escalate_lead($1::bigint, $2::text[], $3) as e;",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, '{' + ($json.tried || []).map(t => t.agent_id).join(',') + '}', $execution.id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "ecd46bdf-d079-4fd1-b2b4-a7a00fa874f6",
+      "name": "Build Broker Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        592
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const LBL = {\n  intent: { buy: 'buy', rent: 'rent', invest: 'invest', sell: 'sell', other: 'other' },\n  property_type: { condo: 'condo', house_lot: 'house and lot', lot: 'lot', rental: 'rental' },\n  timeline: { '0_30_days': 'within 30 days', '1_3_months': '1-3 months', '3_6_months': '3-6 months', later: 'later / just looking' },\n  financing: { cash: 'cash', bank_preapproved: 'bank loan, pre-approved', bank_or_pagibig: 'bank or Pag-IBIG (not yet approved)' }\n};\nconst peso = (n) => { n = Number(n); return n > 0 ? 'PHP ' + (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + 'M' : Math.round(n / 1000) + 'k') : ''; };\nconst lab = (k, v) => (LBL[k] && LBL[k][v]) || '';\nconst summary = (c) => {\n  const L = c.lead; const out = [];\n  const parts = String(L.full_name || '').split(' ');\n  out.push('Who: ' + parts[0] + (parts.length > 1 ? ' ' + parts[parts.length - 1][0] + '.' : '') + (L.is_ofw ? ' (OFW)' : '') + ', via ' + String(L.last_source).replace('_', ' '));\n  const want = [lab('intent', L.intent), lab('property_type', L.property_type)].filter(Boolean).join(' ');\n  if (want || L.preferred_area) out.push('Wants: ' + (want || 'property') + (L.preferred_area ? ' in ' + L.preferred_area : ''));\n  const bud = L.budget_min_php && L.budget_max_php ? peso(L.budget_min_php) + ' - ' + peso(L.budget_max_php) : (L.budget_max_php ? 'up to ' + peso(L.budget_max_php) : (L.budget_min_php ? 'from ' + peso(L.budget_min_php) : ''));\n  if (bud) out.push('Budget: ' + bud);\n  if (lab('timeline', L.timeline)) out.push('Timeline: ' + lab('timeline', L.timeline));\n  if (lab('financing', L.financing)) out.push('Financing: ' + lab('financing', L.financing));\n  if (L.wants_viewing) out.push('Asked for a viewing');\n  if (c.listing) out.push('Listing: ' + c.listing.listing_code + ' ' + c.listing.title + ', ' + (peso(c.listing.price_php) || peso(c.listing.monthly_rent_php) + '/month') + ' (' + c.listing.status + ')');\n  if (c.inquiry && c.inquiry.message_masked) out.push('Message: \"' + String(c.inquiry.message_masked).replace(/\\s+/g, ' ').slice(0, 280) + '\"');\n  if (L.needs_review) out.push('Note: flagged for review (data conflict or AI could not read the message)');\n  return out;\n};\nconst S = $('Settings').first().json;\nlet st = null;\ntry { st = $('What Next?').first().json; } catch (e) { st = null; }\nif (!st || st.next !== 'escalate') st = $('Build Offer Text').first().json;   // came from \"no agent available\"\nconst c = st.card; const L = c.lead;\nconst tried = (st.tried || []).map((t) => t.agent_name + ' (' + (t.outcome === 'declined' ? 'passed' : t.outcome) + ')').join(', ') || 'no agent was free';\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst lines = ['BROKER ALERT: Hot lead ' + L.lead_code + ' (score ' + L.score + ') was not accepted.', 'Tried: ' + tried, ''];\nlines.push(...summary(c));\nlines.push('Phone: ' + (L.phone_e164 || '-') + '  Email: ' + (L.email_norm || '-'));\nlines.push('Please call them yourself or assign an agent in Supabase (realty.leads).');\nreturn [{ json: { chat_id: S.BROKER_CHAT_ID, text: esc(lines.join('\\n')) } }];"
+      }
+    },
+    {
+      "id": "8166c6ba-290e-4bd6-a203-27b453fd17e3",
+      "name": "Alert Broker (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3584,
+        592
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Assign Request": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load Lead Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Lead Card": {
+      "main": [
+        [
+          {
+            "node": "Decide Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide Route": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Log Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assign Directly",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Next Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assign Directly": {
+      "main": [
+        [
+          {
+            "node": "Build Assignment Note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Assignment Note": {
+      "main": [
+        [
+          {
+            "node": "Tell Agent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tell Agent?": {
+      "main": [
+        [
+          {
+            "node": "Tell Agent (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next Offer": {
+      "main": [
+        [
+          {
+            "node": "Offer to Next Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offer to Next Agent": {
+      "main": [
+        [
+          {
+            "node": "Build Offer Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Offer Text": {
+      "main": [
+        [
+          {
+            "node": "Agent Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent Available?": {
+      "main": [
+        [
+          {
+            "node": "Ask Agent to Accept (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate to Broker (DB)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Agent to Accept (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Read Agent Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Agent Decision": {
+      "main": [
+        [
+          {
+            "node": "Record Agent Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Agent Decision": {
+      "main": [
+        [
+          {
+            "node": "What Next?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What Next?": {
+      "main": [
+        [
+          {
+            "node": "Accepted / Retry / Broker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accepted / Retry / Broker": {
+      "main": [
+        [
+          {
+            "node": "Build Contact Card",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Next Offer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate to Broker (DB)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Contact Card": {
+      "main": [
+        [
+          {
+            "node": "Send Contact to Agent (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Next Offer": {
+      "main": [
+        [
+          {
+            "node": "Next Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate to Broker (DB)": {
+      "main": [
+        [
+          {
+            "node": "Build Broker Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Broker Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Broker (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

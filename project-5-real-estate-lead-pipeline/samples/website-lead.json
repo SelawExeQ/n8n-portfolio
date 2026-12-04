@@ -1,0 +1,16 @@
+{
+  "source": "website",
+  "submission_id": "web-demo-0001",
+  "full_name": "Ana Villarin",
+  "email": "ana.villarin.demo@example.com",
+  "phone": "0917 000 1234",
+  "property_type": "Condo",
+  "preferred_area": "Lahug",
+  "budget_band": "5m_8m",
+  "timeline": "0_30_days",
+  "financing": "cash",
+  "listing_code": "LR-CDO-014",
+  "message": "Interested ko sa 1BR unit. Pwede mo-view this Saturday?",
+  "wants_viewing": true,
+  "consent": true
+}

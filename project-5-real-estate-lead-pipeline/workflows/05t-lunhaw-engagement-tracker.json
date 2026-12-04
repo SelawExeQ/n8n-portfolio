@@ -1,0 +1,471 @@
+{
+  "name": "05t - Lunhaw Engagement Tracker",
+  "nodes": [
+    {
+      "id": "25b7f885-813e-4038-80c3-f08e4971c275",
+      "name": "Sticky Note e3309847",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        944,
+        192
+      ],
+      "parameters": {
+        "content": "## 05t · Engagement tracker\nEvery link in a nurture email is /webhook/lunhaw/t?k=<one-time token>. No name or email in the URL. SQL (track_click) counts points only on the FIRST use of a token, re-scores with the same rules, and stops nurture on unsubscribe or when the lead turns Hot. The person sees a page right away; then: viewing request or tier jump → alert the agent (or start 05a if nobody owns the lead).",
+        "color": 4
+      }
+    },
+    {
+      "id": "14e5d367-0499-4b94-b718-fcb1d01989b3",
+      "name": "Link Click (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "lunhaw/t",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "c3408909-ce87-4c0b-ae94-d7c71424d6b1",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "t1",
+              "name": "TEST_MODE",
+              "type": "boolean",
+              "value": true
+            },
+            {
+              "id": "t2",
+              "name": "KEL_CHAT_ID",
+              "type": "string",
+              "value": "YOUR_TELEGRAM_CHAT_ID"
+            },
+            {
+              "id": "t3",
+              "name": "link_token",
+              "type": "string",
+              "value": "={{ String(($json.body && $json.body.k) || ($json.query && $json.query.k) || '') }}"
+            },
+            {
+              "id": "t4",
+              "name": "confirm",
+              "type": "boolean",
+              "value": "={{ !!($json.body && $json.body.k) }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2e5cc9aa-bfb3-46d5-a4a0-f296981e21a5",
+      "name": "Track Click",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.track_click($1, $2, $3::boolean) as r;",
+        "options": {
+          "queryReplacement": "={{ [$json.link_token, $execution.id, $json.confirm] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "88eca1ec-d0db-4060-9d37-2141af51d650",
+      "name": "Build Thank-You Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The page the person sees after tapping a link in a nurture email. Facts come from the listings table.\nlet r = $input.first().json.r; if (typeof r === 'string') r = JSON.parse(r);\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst peso = (n) => 'PHP ' + Number(n).toLocaleString('en-US');\nlet title = 'Link not valid', body = '<p>This link is not valid or has expired. Please reply to our email and we will help you.</p>';\nconst btn = 'display:inline-block;padding:12px 18px;border:0;border-radius:8px;background:#0f766e;color:#fff;font-weight:bold;font-size:15px;cursor:pointer';\nif (r && r.ok && r.needs_confirm) {\n  // Strong actions need a real tap on a button (POST). Email scanners only \"open\" links (GET), so they stop here.\n  const name = esc(r.first_name || 'there');\n  const x = r.listing;\n  const L = { unsubscribe: ['Unsubscribe, ' + name + '?', 'You will stop getting listing emails from Lunhaw Realty.', 'Yes, unsubscribe me'],\n              not_interested: ['Not interested anymore, ' + name + '?', 'We will stop sending you listings.', 'Yes, stop the emails'],\n              book_viewing: ['Book a viewing, ' + name + '?', (x ? 'For <b>' + esc(x.title) + '</b> (' + esc(x.listing_code) + '). ' : '') + 'An agent will call or message you to set the day and time.', 'Yes, please contact me'] }[r.action];\n  title = L[0];\n  body = '<p>' + L[1] + '</p>' + (r.already_done ? '<p class=\"code\">You already confirmed this before. Tapping again changes nothing.</p>' : '') +\n    '<form method=\"post\"><input type=\"hidden\" name=\"k\" value=\"' + esc(r.token) + '\"><button type=\"submit\" style=\"' + btn + '\">' + L[2] + '</button></form>';\n} else if (r && r.ok) {\n  const name = esc(r.first_name || 'there');\n  const x = r.listing;\n  if (r.action === 'view_listing' && x) {\n    const price = x.price_php ? peso(x.price_php) : (x.monthly_rent_php ? peso(x.monthly_rent_php) + ' per month' : 'price on request');\n    const facts = [price, x.bedrooms ? x.bedrooms + ' bedroom(s)' : (x.bedrooms === 0 ? 'studio' : ''), x.floor_area_sqm ? x.floor_area_sqm + ' sqm floor area' : '', x.lot_area_sqm ? x.lot_area_sqm + ' sqm lot' : '', x.pagibig_ok ? 'Pag-IBIG accepted' : ''].filter(Boolean);\n    title = x.title;\n    body = '<p class=\"code\">' + esc(x.listing_code) + ' · ' + esc(x.area) + ', ' + esc(x.city || 'Cebu') + '</p><ul>' + facts.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul>' + (x.highlights ? '<p>' + esc(x.highlights) + '</p>' : '') + '<p>Like it? Use the <b>Book a viewing</b> button in our email and an agent will contact you.</p>';\n  } else if (r.action === 'book_viewing') {\n    title = 'Salamat, ' + name + '!';\n    body = '<p>We got your viewing request' + (x ? ' for <b>' + esc(x.title) + '</b>' : '') + '. ' + (r.agent ? esc(r.agent.full_name.split(' ')[0]) : 'One of our agents') + ' will call or message you soon to set the schedule.</p><p>Reference: ' + esc(r.lead_code) + '</p>';\n  } else if (r.action === 'not_interested' || r.action === 'unsubscribe') {\n    title = 'Done, ' + name + '.';\n    body = '<p>You will not receive more listing emails from us. If you change your mind, just reply to any of our emails.</p>';\n  }\n}\nconst html = '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Lunhaw Realty</title><style>body{margin:0;background:#0b1220;color:#e2e8f0;font-family:system-ui,Segoe UI,Roboto,sans-serif}.card{max-width:520px;margin:48px auto;padding:28px;background:#111a2e;border-radius:12px;border:1px solid #1e293b}h1{font-size:22px;margin:0 0 12px;color:#5eead4}.code{color:#94a3b8}li{margin:4px 0}.foot{color:#64748b;font-size:12px;margin-top:24px}</style></head><body><div class=\"card\"><h1>' + esc(title) + '</h1>' + body + '<p class=\"foot\">Lunhaw Realty (fictional demo brokerage in an n8n portfolio project)</p></div></body></html>';\nreturn [{ json: { html, r: r || { ok: false } } }];"
+      }
+    },
+    {
+      "id": "a6f5180d-0d8e-4563-87a7-515bfa2ff630",
+      "name": "Show Page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "af23701e-e3ba-4e91-91f0-2f270acdbd33",
+      "name": "Tell Someone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.r.alert === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2a367422-83fa-4511-9b5c-beaf429c387b",
+      "name": "Has Agent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!($json.r.agent && $json.r.agent.agent_id) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cdec35f0-4e71-4196-abe0-7dc29462d48d",
+      "name": "Load Lead Card",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.lead_card($1::bigint) as c;",
+        "options": {
+          "queryReplacement": "={{ [$json.r.lead_id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "e594e35b-6571-4e6f-8e41-b8a2d42e0571",
+      "name": "Build Agent Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The agent already owns this lead, so the alert includes contact details.\nconst S = $('Settings').first().json;\nconst r = $('Build Thank-You Page').first().json.r;\nlet c = $input.first().json.c; if (typeof c === 'string') c = JSON.parse(c);\nconst L = c.lead, a = c.agent || {};\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst what = r.action === 'book_viewing' ? 'tapped <b>Book a viewing</b>' + (r.listing ? ' for ' + esc(r.listing.listing_code) + ' ' + esc(r.listing.title) : '') : 'clicked a listing';\nconst lines = [];\nif (S.TEST_MODE) lines.push('[TEST: for ' + esc(a.full_name) + ']');\nlines.push((r.promoted ? '🔥 <b>Lead now ' + esc(String(r.tier).toUpperCase()) + '</b>' : '📅 <b>Viewing request</b>') + ' · ' + esc(L.lead_code));\nlines.push(esc(L.full_name) + ' ' + what + ' in a nurture email.');\nlines.push('Score: ' + esc(r.previous_tier) + ' → ' + esc(r.tier) + ' (' + esc(r.score) + ')');\nlines.push('Phone: ' + esc(L.phone_e164 || '-') + '  Email: ' + esc(L.email_norm || '-'));\nlines.push('Please call within 15 minutes and set the viewing.');\nconst chat = S.TEST_MODE ? S.KEL_CHAT_ID : (a.telegram_chat_id || S.KEL_CHAT_ID);\nreturn [{ json: { chat_id: chat, text: lines.join('\\n') } }];"
+      }
+    },
+    {
+      "id": "e9c191f0-c966-4bff-a605-7bf4232fb872",
+      "name": "Alert Agent (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    },
+    {
+      "id": "88d868b0-40b1-4697-84f8-35f930e3c2ce",
+      "name": "Set Lead ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1568,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "lead_id",
+              "value": "={{ $json.r.lead_id }}",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cc7d75df-0638-4116-a934-afa77d9002e5",
+      "name": "Start Assignment (05a)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        192
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_05A_WORKFLOW_ID"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "3d7cfcab-d94b-46b0-b43a-34fa37df9cb5",
+      "name": "Confirm Click (Webhook POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "options": {},
+        "path": "lunhaw/t",
+        "responseMode": "responseNode"
+      }
+    }
+  ],
+  "connections": {
+    "Link Click (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Track Click",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Track Click": {
+      "main": [
+        [
+          {
+            "node": "Build Thank-You Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Thank-You Page": {
+      "main": [
+        [
+          {
+            "node": "Show Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Show Page": {
+      "main": [
+        [
+          {
+            "node": "Tell Someone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tell Someone?": {
+      "main": [
+        [
+          {
+            "node": "Has Agent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Agent?": {
+      "main": [
+        [
+          {
+            "node": "Load Lead Card",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Lead ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Lead Card": {
+      "main": [
+        [
+          {
+            "node": "Build Agent Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Agent Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Agent (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Lead ID": {
+      "main": [
+        [
+          {
+            "node": "Start Assignment (05a)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Click (Webhook POST)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}
