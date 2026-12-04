@@ -1,0 +1,338 @@
+{
+  "name": "05b - Lunhaw Website Inquiry Form",
+  "nodes": [
+    {
+      "id": "2d47c48a-b19d-4ce5-863b-265f3a4236ba",
+      "name": "Sticky Note a4f56463",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        192
+      ],
+      "parameters": {
+        "content": "## 05b · Public inquiry form — Form → engine (POST /webhook/lunhaw/lead). The secret header lives in the **Lunhaw Lead Webhook Secret** credential, never in the page. Dropdowns give the engine clean, structured answers (budget band, timeline, financing), so AI only has to read the free-text message. One submission = one execution id = one idempotency key.",
+        "color": 5
+      }
+    },
+    {
+      "id": "214d5196-4e22-41ec-9ce5-da663230eeaf",
+      "name": "Lunhaw Inquiry Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "formTitle": "Find your home with Lunhaw Realty (demo)",
+        "formDescription": "Fictional Cebu brokerage for an n8n portfolio project. Please use test data only. An agent will contact you; serious buyers usually hear from us within minutes.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Full name",
+              "fieldName": "full_name",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldName": "email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Mobile number (PH or abroad)",
+              "fieldName": "phone",
+              "fieldType": "text",
+              "placeholder": "09XX XXX XXXX or +971 ...",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "What are you looking for?",
+              "fieldName": "property_type",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Condo"
+                  },
+                  {
+                    "option": "House and lot"
+                  },
+                  {
+                    "option": "Lot"
+                  },
+                  {
+                    "option": "For rent"
+                  },
+                  {
+                    "option": "Not sure yet"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Preferred area",
+              "fieldName": "preferred_area",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "IT Park"
+                  },
+                  {
+                    "option": "Lahug"
+                  },
+                  {
+                    "option": "Banilad"
+                  },
+                  {
+                    "option": "Cebu Business Park"
+                  },
+                  {
+                    "option": "Mandaue"
+                  },
+                  {
+                    "option": "Mactan"
+                  },
+                  {
+                    "option": "Talisay"
+                  },
+                  {
+                    "option": "Minglanilla"
+                  },
+                  {
+                    "option": "Liloan"
+                  },
+                  {
+                    "option": "Consolacion"
+                  },
+                  {
+                    "option": "Compostela"
+                  },
+                  {
+                    "option": "Cordova"
+                  },
+                  {
+                    "option": "Anywhere in Cebu"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Budget",
+              "fieldName": "budget",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Below PHP 3M"
+                  },
+                  {
+                    "option": "PHP 3M - 5M"
+                  },
+                  {
+                    "option": "PHP 5M - 8M"
+                  },
+                  {
+                    "option": "PHP 8M - 12M"
+                  },
+                  {
+                    "option": "Above PHP 12M"
+                  },
+                  {
+                    "option": "Rent: below PHP 20k/month"
+                  },
+                  {
+                    "option": "Rent: PHP 20k - 35k/month"
+                  },
+                  {
+                    "option": "Rent: above PHP 35k/month"
+                  },
+                  {
+                    "option": "Not sure yet"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "When do you plan to buy or move?",
+              "fieldName": "timeline",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Within 30 days"
+                  },
+                  {
+                    "option": "1 - 3 months"
+                  },
+                  {
+                    "option": "3 - 6 months"
+                  },
+                  {
+                    "option": "Later / just looking"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "How will you pay?",
+              "fieldName": "financing",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Cash"
+                  },
+                  {
+                    "option": "Bank loan (already pre-approved)"
+                  },
+                  {
+                    "option": "Bank loan or Pag-IBIG (not yet approved)"
+                  },
+                  {
+                    "option": "Not sure yet"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Listing code (if you saw one)",
+              "fieldName": "listing_code",
+              "fieldType": "text",
+              "placeholder": "e.g. LR-CDO-014",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Message",
+              "fieldName": "message",
+              "fieldType": "textarea",
+              "placeholder": "Tell us what you need (English, Bisaya or Tagalog is fine)",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "I want to schedule a viewing",
+              "fieldName": "wants_viewing",
+              "fieldType": "checkbox",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Yes, please contact me for a viewing"
+                  }
+                ]
+              },
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Consent",
+              "fieldName": "consent",
+              "fieldType": "checkbox",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "I agree that Lunhaw Realty may store my details to answer this inquiry and send me matching listings (Data Privacy Act of 2012). I can unsubscribe anytime."
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "path": "lunhaw-inquiry",
+          "appendAttribution": false,
+          "buttonLabel": "Send inquiry",
+          "ignoreBots": true,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Salamat! We received your inquiry. Please check your email; an agent will reach out soon."
+            }
+          },
+          "customCss": ":root{--color-background:#0b1626;--color-card-bg:#ffffff;--color-header:#0f2140;--color-submit-btn-bg:#0e7c6b;--color-submit-btn-text:#ffffff;--color-focus-border:#0e7c6b;}"
+        }
+      }
+    },
+    {
+      "id": "937e7c54-8e14-491e-9d31-e95981a5f950",
+      "name": "Build Lead Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Form answers -> the JSON the engine expects. The engine does ALL validation (one set of rules for every source).\nconst v = (k) => ($json[k] === undefined || $json[k] === null) ? '' : $json[k];\nconst BUDGET = { 'Below PHP 3M': 'below_3m', 'PHP 3M - 5M': '3m_5m', 'PHP 5M - 8M': '5m_8m', 'PHP 8M - 12M': '8m_12m', 'Above PHP 12M': 'above_12m',\n  'Rent: below PHP 20k/month': 'rent_below_20k', 'Rent: PHP 20k - 35k/month': 'rent_20k_35k', 'Rent: above PHP 35k/month': 'rent_above_35k' };\nconst TIMELINE = { 'Within 30 days': '0_30_days', '1 - 3 months': '1_3_months', '3 - 6 months': '3_6_months', 'Later / just looking': 'later' };\nconst FIN = { 'Cash': 'cash', 'Bank loan (already pre-approved)': 'pre-approved', 'Bank loan or Pag-IBIG (not yet approved)': 'bank or pagibig' };\nconst area = v('preferred_area');\nconst checked = (k) => (Array.isArray($json[k]) ? $json[k].length > 0 : !!$json[k]);\nreturn { json: {\n  source: 'website',\n  submission_id: 'web-' + $execution.id,          // idempotency key: one form submission = one execution\n  full_name: v('full_name'), email: v('email'), phone: v('phone'),\n  property_type: v('property_type') === 'Not sure yet' ? 'any' : v('property_type'),\n  preferred_area: area === 'Anywhere in Cebu' ? '' : area,\n  budget_band: BUDGET[v('budget')] || '', timeline: TIMELINE[v('timeline')] || '', financing: FIN[v('financing')] || '',\n  listing_code: v('listing_code'), message: v('message'),\n  wants_viewing: checked('wants_viewing'), consent: checked('consent')\n} };"
+      }
+    },
+    {
+      "id": "222ecc26-5e82-4f75-a7e0-053537b8911a",
+      "name": "Send to Lead Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/lunhaw/lead",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Lunhaw Lead Webhook Secret"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Lunhaw Inquiry Form": {
+      "main": [
+        [
+          {
+            "node": "Build Lead Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Lead Payload": {
+      "main": [
+        [
+          {
+            "node": "Send to Lead Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

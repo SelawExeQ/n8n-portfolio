@@ -1,0 +1,202 @@
+{
+  "name": "05n - Lunhaw Nurture Dispatcher",
+  "nodes": [
+    {
+      "id": "631bae11-efde-4799-97b3-dc3c31fca8e7",
+      "name": "Sticky Note ac71ead5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        384,
+        192
+      ],
+      "parameters": {
+        "content": "## 05n · Nurture dispatcher\nDaily (manual during the trial). SQL does the thinking: enrolls new Warm/Cold leads with consent, applies stop rules (unsubscribed, agent working it, became Hot, no usable email), picks up to 3 matching listings and creates one-time link tokens. This workflow only fills the template and hands each email to 05s (TEST_MODE, skip checks, message_log, marks the queue step sent/skipped).",
+        "color": 5
+      }
+    },
+    {
+      "id": "951a4f8a-0522-4767-b7ab-f7ce597030a1",
+      "name": "Run Now (Manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0e0b8788-eb27-434a-8e7b-ce60cd73bb87",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "n1",
+              "name": "BATCH_LIMIT",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "n2",
+              "name": "TRACK_URL",
+              "value": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/lunhaw/t",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "63f1e282-b543-4c99-a2fa-68c76f162874",
+      "name": "Get Due Nurture Emails",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select item from realty.nurture_batch($1::int, $2) as item;",
+        "options": {
+          "queryReplacement": "={{ [$json.BATCH_LIMIT, $execution.id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "3848bd37-a5a6-421c-b432-42484c81b0d0",
+      "name": "Build Nurture Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Fills the template from nurture_sequences with DATABASE facts only (listings table). No AI.\nconst S = $('Settings').first().json;\nlet it = $json.item; if (typeof it === 'string') it = JSON.parse(it);\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst fill = (t) => String(t || '').split('{{first_name}}').join(it.first_name || 'there').split('{{agent_name}}').join(it.agent_name || 'our team');\nconst link = (tok) => S.TRACK_URL + '?k=' + tok;\nconst peso = (n) => 'PHP ' + Number(n).toLocaleString('en-US');\nconst btn = (tok, label, color) => '<a href=\"' + link(tok) + '\" style=\"display:inline-block;padding:10px 16px;margin:4px 6px 4px 0;border-radius:6px;background:' + color + ';color:#fff;text-decoration:none;font-weight:bold\">' + label + '</a>';\n\nconst L = it.listings || [];\nconst views = (it.links && it.links.view) || [];\nlet listingsHtml = '';\nif (L.length) {\n  listingsHtml = '<table style=\"border-collapse:collapse;width:100%\">' + L.map(function (x) {\n    const v = views.find(function (w) { return w.listing_code === x.listing_code; });\n    const price = x.price_php ? peso(x.price_php) : (x.monthly_rent_php ? peso(x.monthly_rent_php) + '/month' : 'price on request');\n    const facts = [price, x.bedrooms ? x.bedrooms + ' BR' : (x.bedrooms === 0 ? 'studio' : ''), x.floor_area_sqm ? x.floor_area_sqm + ' sqm' : '', x.lot_area_sqm ? x.lot_area_sqm + ' sqm lot' : '', x.pagibig_ok ? 'Pag-IBIG OK' : ''].filter(Boolean).join(' · ');\n    return '<tr><td style=\"padding:10px;border:1px solid #ddd\"><b>' + esc(x.title) + '</b> <span style=\"color:#888\">(' + esc(x.listing_code) + ', ' + esc(x.area) + ')</span><br>' + esc(facts) + (v ? '<br><a href=\"' + link(v.token) + '\">View details</a>' : '') + '</td></tr>';\n  }).join('') + '</table>';\n} else {\n  listingsHtml = '<p><i>No exact matches right now. Your agent will send options when new listings come in.</i></p>';\n}\nconst k = it.links || {};\nconst linksHtml = '<p>' + btn(k.book_viewing, 'Book a viewing', '#0f766e') + btn(k.not_interested, 'Not interested', '#64748b') + '</p>';\n\nconst paras = fill(it.body_template).split('\\n\\n').map(function (p) {\n  if (p.trim() === '{{listings_block}}') return listingsHtml;\n  if (p.trim() === '{{links_block}}') return linksHtml;\n  return '<p>' + esc(p).split('\\n').join('<br>') + '</p>';\n});\nparas.push('<p>Salamat,<br>Lunhaw Realty Cebu</p>');\nparas.push('<p style=\"color:#888;font-size:12px\">You get these emails because you agreed on our inquiry form (Data Privacy Act, RA 10173). <a href=\"' + link(k.unsubscribe) + '\">Unsubscribe</a> anytime. Reference: ' + esc(it.lead_code) + '.<br>Lunhaw Realty is a fictional brokerage in an n8n portfolio project. No real properties are offered.</p>');\n\nreturn { json: { lead_id: it.lead_id, queue_id: it.queue_id, purpose: 'nurture_' + it.sequence_key + '_step' + it.step_no,\n  subject: fill(it.subject_template), html: paras.join('\\n'), lead_code: it.lead_code, listings: L.map(function (x) { return x.listing_code; }) } };"
+      }
+    },
+    {
+      "id": "fea640be-1f78-46e9-a90d-130466f4c00a",
+      "name": "Send via 05s",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_05S_WORKFLOW_ID"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "57f8f7a4-9c0c-4019-bc47-ad7b8c0d279b",
+      "name": "Every Day 9 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Now (Manual)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Get Due Nurture Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Due Nurture Emails": {
+      "main": [
+        [
+          {
+            "node": "Build Nurture Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Nurture Email": {
+      "main": [
+        [
+          {
+            "node": "Send via 05s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Day 9 AM": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

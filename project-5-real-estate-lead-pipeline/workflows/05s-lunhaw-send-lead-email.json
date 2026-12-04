@@ -1,0 +1,352 @@
+{
+  "name": "05s - Lunhaw Send Lead Email",
+  "nodes": [
+    {
+      "id": "eebf25ff-7caf-4b60-b04d-41779eca739f",
+      "name": "Sticky Note 0ff906fd",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        832,
+        192
+      ],
+      "parameters": {
+        "content": "## 05s · Send lead email\nOne shared sender (ack now, nurture in 5.6). Template only, no AI: listing facts come from the database. Skips phone-only, disposable, unsubscribed and quarantined leads. TEST_MODE sends to the Gmail account itself with \"[TEST to …]\" in the subject. Every email (or skip) is written to message_log.",
+        "color": 5
+      }
+    },
+    {
+      "id": "19bbd32a-d6a0-4461-89aa-efb91256be56",
+      "name": "Email Request",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "04e8d9d1-1ae6-410c-9f06-0ae14cde653e",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "TEST_MODE",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "e2",
+              "name": "SENDER_NAME",
+              "value": "Lunhaw Realty (demo)",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9bf7b9fc-6a9a-4f56-be22-ced36097be9c",
+      "name": "Load Lead Card",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.lead_card($1::bigint) as c;",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "c06692df-2123-415e-801a-6a2b3b3dc6c8",
+      "name": "Build Acknowledgement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Template email (no AI): every fact comes from the database (lead + listing).\nconst S = $('Settings').first().json;\nconst R = $('Email Request').first().json;\nconst purpose = R.purpose || 'ack';\nlet c = $input.first().json.c; if (typeof c === 'string') c = JSON.parse(c);\nconst L = c && c.lead;\nlet skip = '';\nif (!L) skip = 'lead not found';\nelse if (!L.email_norm) skip = 'no email address (phone-only lead)';\nelse if (L.unsubscribed) skip = 'unsubscribed';\nelse if (L.email_disposable) skip = 'disposable email';\nelse if (L.email_mx_ok === false) skip = 'email domain cannot receive mail';\nelse if (L.status === 'quarantined') skip = 'quarantined';\nelse if (purpose !== 'ack' && !L.consent) skip = 'no consent for marketing emails';\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst peso = (n) => { n = Number(n); return n > 0 ? 'PHP ' + n.toLocaleString('en-US') : ''; };\nlet subject = '', html = '';\nif (!skip && R.html) {\n  // 5.6: nurture emails arrive already built by 05n (same skip checks, same TEST_MODE, same log)\n  subject = R.subject; html = R.html;\n} else if (!skip) {\n  const first = esc(c.first_name || 'there');\n  const x = c.listing;\n  subject = 'We received your inquiry' + (x ? ' about ' + x.listing_code : '') + ' - Lunhaw Realty';\n  const p = [];\n  p.push('<p>Hi ' + first + ',</p>');\n  p.push('<p>Salamat! Thank you for contacting Lunhaw Realty' + (x ? ' about <b>' + esc(x.title) + '</b> (' + esc(x.listing_code) + ')' : '') + '. Your reference number is <b>' + esc(L.lead_code) + '</b>.</p>');\n  if (x) {\n    const price = x.price_php ? peso(x.price_php) : (x.monthly_rent_php ? peso(x.monthly_rent_php) + ' per month' : 'price on request');\n    const facts = [price, x.bedrooms ? x.bedrooms + ' bedroom(s)' : (x.bedrooms === 0 ? 'studio' : ''), x.floor_area_sqm ? x.floor_area_sqm + ' sqm floor area' : '', x.lot_area_sqm ? x.lot_area_sqm + ' sqm lot' : '', x.pagibig_ok ? 'Pag-IBIG accepted' : ''].filter(Boolean);\n    p.push('<p><b>Quick facts:</b> ' + esc(facts.join(' · ')) + (x.highlights ? '<br>' + esc(x.highlights) : '') + '</p>');\n    if (x.status !== 'available') p.push('<p>Please note: this unit is currently <b>' + esc(x.status) + '</b>. Your agent will suggest similar options.</p>');\n  }\n  p.push('<p><b>What happens next:</b> ' + (L.tier === 'hot' ? 'one of our agents will call or message you within the next 15 minutes.' : 'one of our agents will contact you within 1 business day.') + '</p>');\n  if (L.consent) p.push('<p>Because you agreed to it, we may also email you listings that match what you asked for. You can unsubscribe anytime.</p>');\n  p.push('<p>Salamat,<br>Lunhaw Realty Cebu</p>');\n  p.push('<p style=\"color:#888;font-size:12px\">Lunhaw Realty is a fictional brokerage in an n8n portfolio project. No real properties are offered.</p>');\n  html = p.join('\\n');\n}\nreturn [{ json: { lead_id: L ? L.lead_id : null, queue_id: R.queue_id || 0, purpose, skip, send: !skip, intended: L ? L.email_norm : null, subject, html } }];"
+      }
+    },
+    {
+      "id": "1d52c706-520a-4c2c-a03f-a6e1a5753444",
+      "name": "Send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.send }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fbb0f463-f949-4f62-af74-2374ddb5cd7b",
+      "name": "Get Test Inbox (Gmail profile)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "7a939b91-d17e-48d2-9290-5bffc066cc52",
+      "name": "Apply TEST_MODE",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// ONE place that decides who really receives lead emails.\n// TEST_MODE = true -> the email goes to the Gmail account's own inbox (Kel), never to the lead.\nconst S = $('Settings').first().json;\nconst e = $('Build Acknowledgement').first().json;\nconst me = $input.first().json.emailAddress;\nconst to = S.TEST_MODE ? me : e.intended;\nconst subject = S.TEST_MODE ? '[TEST to ' + e.intended + '] ' + e.subject : e.subject;\nreturn [{ json: { ...e, recipient: to, subject_final: subject, test_mode: S.TEST_MODE } }];"
+      }
+    },
+    {
+      "id": "e13396b3-f130-483e-a9a7-ba91780bde75",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "authentication": "oAuth2",
+        "sendTo": "={{ $json.recipient }}",
+        "subject": "={{ $json.subject_final }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Lunhaw Realty (demo)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "bf9dc11c-563c-49f6-96d1-7f8af774cb7b",
+      "name": "Log Sent Email",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with m as (insert into realty.message_log (lead_id, channel, purpose, recipient_intended, recipient_actual, subject, test_mode, status, execution_id) values ($1, 'email', $2, $3, $4, $5, $6, 'sent', $7) returning id) select (select id from m) as id, realty.finish_nurture_step($8::bigint, 'sent', null) as queue_done;",
+        "options": {
+          "queryReplacement": "={{ [$('Apply TEST_MODE').first().json.lead_id, $('Apply TEST_MODE').first().json.purpose, $('Apply TEST_MODE').first().json.intended, $('Apply TEST_MODE').first().json.recipient, $('Apply TEST_MODE').first().json.subject_final, $('Apply TEST_MODE').first().json.test_mode, $execution.id, $('Apply TEST_MODE').first().json.queue_id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "409666c0-0938-460c-8b77-28a3b165dca5",
+      "name": "Log Skipped Email",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        192
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with m as (insert into realty.message_log (lead_id, channel, purpose, recipient_intended, subject, test_mode, status, execution_id) values ($1, 'email', $2, $3, $4, $5, 'skipped', $6) returning id) select (select id from m) as id, realty.finish_nurture_step($7::bigint, 'skipped', $8) as queue_done;",
+        "options": {
+          "queryReplacement": "={{ [$json.lead_id, $json.purpose, $json.intended, 'skipped: ' + $json.skip, $('Settings').first().json.TEST_MODE, $execution.id, $json.queue_id, $json.skip] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Email Request": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load Lead Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Lead Card": {
+      "main": [
+        [
+          {
+            "node": "Build Acknowledgement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Acknowledgement": {
+      "main": [
+        [
+          {
+            "node": "Send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send?": {
+      "main": [
+        [
+          {
+            "node": "Get Test Inbox (Gmail profile)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Skipped Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Test Inbox (Gmail profile)": {
+      "main": [
+        [
+          {
+            "node": "Apply TEST_MODE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply TEST_MODE": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Log Sent Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

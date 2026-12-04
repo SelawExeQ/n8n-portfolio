@@ -8,7 +8,7 @@ Practice projects built on **n8n** to solve real small-business problems. Each o
 | 2 | [Post-Job Revenue Engine](project-2-post-job-revenue/README.md) | ✅ Built, published (TEST_MODE), tested live |
 | 3 | [Patient Intake & No-Show Prevention](project-3-patient-intake-no-show/README.md) | ✅ Built, published (TEST_MODE), tested live |
 | 4 | [AI Front-Desk Agent with RAG](project-4-ai-front-desk-agent/README.md) | ✅ Built, published (public demo chat), tested live |
-| 5 | Real Estate Lead Enrichment & Nurture | Planned |
+| 5 | [Real Estate Lead Enrichment, Scoring & Nurture](project-5-real-estate-lead-pipeline/README.md) | ✅ Built, published (TEST_MODE), tested live |
 | 6 | Listing Content & Document Processing | Planned |
 
-**Stack:** n8n (Cloud) · n8n AI Agent + Guardrails · Google Sheets · Google Docs / Drive · Google Calendar · Gmail · Telegram Bot API · Google Gemini (Flash-Lite + embeddings) · Supabase Postgres + pgvector (RAG) · Webhooks · n8n Forms + Chat
+**Stack:** n8n (Cloud) · n8n AI Agent + Guardrails · Google Sheets · Google Docs / Drive · Google Calendar · Gmail · Telegram Bot API · Google Gemini (Flash-Lite + embeddings) · Supabase Postgres (SQL functions, RLS) + pgvector (RAG) · Webhooks · n8n Forms + Chat

@@ -1,0 +1,13 @@
+{
+  "source": "facebook_ad",
+  "leadgen_id": "fb-demo-5401",
+  "ad_name": "Lahug condos OFW promo (demo)",
+  "field_data": [
+    { "name": "full_name", "values": ["Rhea Montecillo"] },
+    { "name": "email", "values": ["rhea.demo@example.com"] },
+    { "name": "phone_number", "values": ["+639170001111"] },
+    { "name": "what_type_of_property?", "values": ["condo"] },
+    { "name": "which_area?", "values": ["lahug"] },
+    { "name": "what_are_you_looking_for?", "values": ["OFW ko sa Dubai. Cash buyer, budget around 6M, mo-view inig uli nako next month."] }
+  ]
+}

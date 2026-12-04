@@ -1,0 +1,265 @@
+{
+  "name": "05m - Lunhaw Portal Email Parser",
+  "nodes": [
+    {
+      "id": "2a1c8176-6303-44a6-b2dd-56befbade780",
+      "name": "Sticky Note 7cf74b9d",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        384,
+        192
+      ],
+      "parameters": {
+        "content": "## 05m · Portal email parser — Portals rarely give a free API, but they all email the agent. Gmail Trigger watches unread \"[HomeFinder PH] New inquiry\" emails (fictional portal), reads the fixed template with rules (no AI needed), and sends ONE clean lead to the engine with the secret header. Idempotency key = the portal inquiry ID. Unreadable email → Telegram alert to the broker. Done → marked as read.",
+        "color": 5
+      }
+    },
+    {
+      "id": "f7c78c44-291e-4e03-9214-12b3249254f0",
+      "name": "New Portal Email (Gmail)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "event": "messageReceived",
+        "simple": false,
+        "maxResults": 10,
+        "filters": {
+          "q": "subject:\"[HomeFinder PH] New inquiry\"",
+          "readStatus": "unread",
+          "includeSpamTrash": false,
+          "includeDrafts": false
+        },
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "ef045e75-ae91-454d-a379-ebf0d7f63167",
+      "name": "Parse Portal Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// HomeFinder PH (fictional portal) sends one fixed template. A fixed template is read with plain rules:\n// cheaper, faster and more reliable than AI. The engine's AI step reads the free-text message later.\nconst out = [];\nfor (const item of $input.all()) {\n  const m = item.json;\n  const text = String(m.text || '').replace(/\\r/g, '');\n  const subject = String(m.subject || '');\n  const get = (label) => {\n    const x = text.match(new RegExp('^' + label + ':[ \\\\t]*(.+)$', 'mi'));\n    return x ? x[1].trim() : '';\n  };\n  // The message can span many lines: take everything after \"Message:\" up to the portal footer.\n  let message = '';\n  const start = text.search(/^Message:/mi);\n  if (start >= 0) {\n    let rest = text.slice(start).replace(/^Message:[ \\t]*/i, '');\n    const ends = [rest.search(/\\n\\s*Reply to this lead/i), rest.search(/\\n\\s*Inquiry ID:/i)].filter((i) => i >= 0);\n    if (ends.length) rest = rest.slice(0, Math.min(...ends));\n    message = rest.trim().slice(0, 2000);\n  }\n  const code = (get('Listing').match(/LR-[A-Z]{2,3}-\\d{3}/i) || subject.match(/LR-[A-Z]{2,3}-\\d{3}/i) || [''])[0].toUpperCase();\n  const inquiryId = get('Inquiry ID').replace(/[^A-Za-z0-9\\-]/g, '');\n  const body = {\n    source: 'portal_email',\n    portal: 'HomeFinder PH',\n    // Idempotency key: the portal's own inquiry ID; Gmail message id as a fallback\n    message_id: inquiryId ? 'homefinder-' + inquiryId : 'gmail-' + m.id,\n    full_name: get('Name'),\n    email: get('Email'),\n    phone: get('Mobile') || get('Phone'),\n    listing_code: code,\n    message\n  };\n  const parsed = !!(body.full_name && (body.email || body.phone));\n  out.push({ json: { parsed, gmail_id: m.id, subject, body, reason: parsed ? '' : 'name or contact details not found in the email' } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "50c895aa-527b-464f-ace0-5055eb624d94",
+      "name": "Parsed OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.parsed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cbec6a8c-cb60-40dc-8ce0-0539340c95b9",
+      "name": "Send to Lead Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/lunhaw/lead",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Lunhaw Lead Webhook Secret"
+        }
+      }
+    },
+    {
+      "id": "424218ec-abaa-401b-a53f-1e3e12703142",
+      "name": "Mark Email as Read",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "markAsRead",
+        "messageId": "={{ $('Parse Portal Email').item.json.gmail_id }}"
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "a5a74bcf-6420-44ef-a3e0-b394d86ee1a9",
+      "name": "Alert Broker: Unreadable Email",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ ('Lunhaw Realty: a portal email could not be read automatically. Please open it in Gmail. Subject: ' + $json.subject + ' Reason: ' + $json.reason).replace(/[_*\\[\\]`]/g, ' ') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    },
+    {
+      "id": "14edcce4-585d-4869-9fb4-fe75f62458a0",
+      "name": "Mark Unreadable as Read",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "markAsRead",
+        "messageId": "={{ $('Parse Portal Email').item.json.gmail_id }}"
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New Portal Email (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Parse Portal Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Portal Email": {
+      "main": [
+        [
+          {
+            "node": "Parsed OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsed OK?": {
+      "main": [
+        [
+          {
+            "node": "Send to Lead Engine",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Broker: Unreadable Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Lead Engine": {
+      "main": [
+        [
+          {
+            "node": "Mark Email as Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Broker: Unreadable Email": {
+      "main": [
+        [
+          {
+            "node": "Mark Unreadable as Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

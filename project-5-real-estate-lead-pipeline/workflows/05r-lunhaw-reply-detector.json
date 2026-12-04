@@ -1,0 +1,371 @@
+{
+  "name": "05r - Lunhaw Reply Detector",
+  "nodes": [
+    {
+      "id": "31170916-2c36-40f1-8162-185a2b64991b",
+      "name": "Sticky Note 302457f9",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        192
+      ],
+      "parameters": {
+        "content": "## 05r · Reply detector\nPolls the inbox every 5 min for emails that quote \"Lunhaw Realty\" and are not from us. If the SENDER is a lead: +10 points (rule eng_reply), re-score, stop the nurture sequence, alert the agent (or start 05a if nobody owns the lead). Only the sender address and the Gmail message id are used; the email text is not stored. Same message twice = counted once.",
+        "color": 6
+      }
+    },
+    {
+      "id": "f3fe9bb1-62b0-42ed-b8a1-3afdaf4632d4",
+      "name": "New Reply (Gmail)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "event": "messageReceived",
+        "simple": false,
+        "maxResults": 20,
+        "filters": {
+          "q": "in:inbox -from:me \"Lunhaw Realty\"",
+          "includeSpamTrash": false,
+          "includeDrafts": false
+        },
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "Gmail - Kel"
+        }
+      }
+    },
+    {
+      "id": "16238772-e8ac-4828-874e-19bab875b209",
+      "name": "Read Sender",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Privacy: we keep only the sender address and the Gmail message id. The email text is NOT stored.\nconst out = [];\nfor (const item of $input.all()) {\n  const m = item.json;\n  const from = (m.from && m.from.value && m.from.value[0] && m.from.value[0].address) || '';\n  if (!from || !m.id) continue;\n  out.push({ json: { from_email: from.toLowerCase().trim(), message_id: String(m.id), subject: String(m.subject || '').slice(0, 150) } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "915bb9ab-ba86-43f4-8fcb-3437aa4bc03b",
+      "name": "Record Reply",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.record_reply($1, $2, $3) as r;",
+        "options": {
+          "queryReplacement": "={{ [$json.from_email, $json.message_id, $execution.id] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "a619b06f-a443-44a7-9d2d-04bb3d6ad78e",
+      "name": "From a Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.r.matched === true && $json.r.alert === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "19d95bd7-27fb-4491-a688-a591965a8e93",
+      "name": "Has Agent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!($json.r.agent && $json.r.agent.agent_id) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2575f7d1-bc53-4c45-9f3c-ba8749af9ad9",
+      "name": "Load Lead Card",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.lead_card($1::bigint) as c, $2::jsonb as r;",
+        "options": {
+          "queryReplacement": "={{ [$json.r.lead_id, JSON.stringify($json.r)] }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "423cb3b1-1f74-4877-ac0d-a1a793a12189",
+      "name": "Build Reply Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// A lead wrote back. Nurture is already stopped; a human should answer today.\nconst S = { TEST_MODE: true, KEL_CHAT_ID: 'YOUR_TELEGRAM_CHAT_ID' };\nlet c = $json.c; if (typeof c === 'string') c = JSON.parse(c);\nlet r = $json.r; if (typeof r === 'string') r = JSON.parse(r);\nconst L = c.lead, a = c.agent || {};\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst lines = [];\nif (S.TEST_MODE) lines.push('[TEST: for ' + esc(a.full_name) + ']');\nlines.push('✉️ <b>' + esc(L.full_name) + ' replied to our email</b> · ' + esc(L.lead_code));\nlines.push('Score: ' + esc(r.previous_tier) + ' → ' + esc(r.tier) + ' (' + esc(r.score) + ')' + (r.promoted ? ' 🔥 promoted' : ''));\nif (r.unsubscribed) lines.push('Note: this lead unsubscribed earlier. Answer the reply, but do not add them back to the email list.');\nlines.push('Phone: ' + esc(L.phone_e164 || '-') + '  Email: ' + esc(L.email_norm || '-'));\nlines.push('Automatic emails are now stopped. Please read the reply in the shared inbox and answer today.');\nconst chat = S.TEST_MODE ? S.KEL_CHAT_ID : (a.telegram_chat_id || S.KEL_CHAT_ID);\nreturn { json: { chat_id: chat, text: lines.join('\\n') } };"
+      }
+    },
+    {
+      "id": "bb3440ae-96ba-48af-a62f-508cbf728df0",
+      "name": "Alert Agent (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      }
+    },
+    {
+      "id": "88292a1b-8f45-4c29-8586-186ae4e4c7a4",
+      "name": "Set Lead ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "lead_id",
+              "value": "={{ $json.r.lead_id }}",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9e8d0929-5531-4ad0-8b1b-c2edc9e15bf0",
+      "name": "Start Assignment (05a)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        192
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_05A_WORKFLOW_ID"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New Reply (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Read Sender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sender": {
+      "main": [
+        [
+          {
+            "node": "Record Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Reply": {
+      "main": [
+        [
+          {
+            "node": "From a Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From a Lead?": {
+      "main": [
+        [
+          {
+            "node": "Has Agent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Agent?": {
+      "main": [
+        [
+          {
+            "node": "Load Lead Card",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Lead ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Lead Card": {
+      "main": [
+        [
+          {
+            "node": "Build Reply Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Reply Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Agent (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Lead ID": {
+      "main": [
+        [
+          {
+            "node": "Start Assignment (05a)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}
