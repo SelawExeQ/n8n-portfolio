@@ -1,0 +1,1167 @@
+{
+  "name": "06x - Lunhaw Content Setup Check",
+  "nodes": [
+    {
+      "id": "18c63b58-c45c-4ff2-a7d8-c2b6f35b55a5",
+      "name": "Sticky Note 18c63b58",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        640
+      ],
+      "parameters": {
+        "content": "## 06x · Lunhaw content setup check\nRun once. Creates the Drive folders (Incoming / Processed / Flyers / Sample test kit) and the 16:9 Slides flyer card template with {{PLACEHOLDERS}} (skips anything already saved), saves their IDs in realty.app_settings (key drive_setup), sets listing photo URLs, then tests: flyer copy → fill → PDF → Telegram channel, typed PDF text layer, scanned PDF via Gemini document read. Slides calls use the Google Drive credential (drive scope covers Slides), so no extra credential is needed.",
+        "color": 5
+      }
+    },
+    {
+      "id": "fd99efe4-c226-4e80-bd0e-bfb8684336cc",
+      "name": "Run Setup Check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        450
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f80abb48-f56e-4a90-9b03-c61c4aa09eb1",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        300,
+        450
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "CHANNEL_ID",
+              "value": "YOUR_TELEGRAM_CHANNEL_ID",
+              "type": "string"
+            },
+            {
+              "id": "s2",
+              "name": "KEL_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "s3",
+              "name": "SAMPLES_BASE",
+              "value": "https://raw.githubusercontent.com/SelawExeQ/n8n-portfolio/main/project-6-listing-content-docs/samples",
+              "type": "string"
+            },
+            {
+              "id": "s4",
+              "name": "ROOT_NAME",
+              "value": "Lunhaw – Listing Content & Docs (Demo)",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "697afcec-18bf-4b83-ac40-573c956fc498",
+      "name": "DB Check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        500,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select (select count(*) from realty.content_rules where version = 1 and is_active) as rules,\n  (select count(*) from realty.listings where cardinality(features) > 0 and agent_id is not null) as listings_ready,\n  (select count(*) from realty.app_settings) as settings,\n  (select value from realty.app_settings where key = 'drive_setup') as drive_setup;"
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "e597af34-332c-489e-9702-387cd9f2ebfb",
+      "name": "Folders Already Saved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        700,
+        450
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!($json.drive_setup && $json.drive_setup.incoming) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0fe65d93-5e7f-41a1-90bf-019e9dc818be",
+      "name": "Load Setup",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        900,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select value from realty.app_settings where key = 'drive_setup';"
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "d7a744df-8c0f-4802-82ad-9974e7ddcb15",
+      "name": "Create Root Folder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $('Settings').first().json.ROOT_NAME, mimeType: 'application/vnd.google-apps.folder' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "1507ce7b-13a7-40c9-811c-fbff06baa233",
+      "name": "Plan Subfolders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const root = $input.first().json.id;\nreturn ['Incoming Documents', 'Processed Documents', 'Flyers', 'Sample Documents (test kit)']\n  .map(name => ({ json: { body: { name, mimeType: 'application/vnd.google-apps.folder', parents: [root] } } }));"
+      }
+    },
+    {
+      "id": "6f5925dc-6fa3-4256-97a4-bdc12b3d9334",
+      "name": "Create Subfolders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/drive/v3/files?fields=id,name",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "a4d95d28-8ea5-4313-adf3-3894a08b9a5b",
+      "name": "Collect Folder IDs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const f = {};\nfor (const i of $input.all()) f[i.json.name] = i.json.id;\nreturn [{ json: { folders: f } }];"
+      }
+    },
+    {
+      "id": "73d752c1-12f0-4083-ae6f-db9bea14e26e",
+      "name": "Save Folder IDs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1700,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into realty.app_settings (key, value, description) values ('drive_setup', $1::jsonb, 'Drive folder + flyer template IDs created by 06x')\non conflict (key) do update set value = realty.app_settings.value || excluded.value, updated_at = now() returning value;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ root: $('Create Root Folder').first().json.id, incoming: $json.folders['Incoming Documents'], processed: $json.folders['Processed Documents'], flyers: $json.folders['Flyers'], samples: $json.folders['Sample Documents (test kit)'] })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "5540e936-14eb-4c85-8ea4-19bd62ea5a44",
+      "name": "Template Already Saved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        450
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!($json.value && $json.value.flyer_template_id) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "85e60bdd-41ec-4c94-8b23-85c50725c2bf",
+      "name": "Load Final Setup",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1300,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select value from realty.app_settings where key = 'drive_setup';"
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "28ef6b9b-ef36-40c9-980b-7c51fd49f3c5",
+      "name": "Create Flyer Template (Slides API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://slides.googleapis.com/v1/presentations",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: 'Lunhaw Flyer Template v1' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "586b79da-2df3-4980-9741-ceb673adbb2f",
+      "name": "Build Template Layout",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Flyer card, navy + teal brand. Placeholders {{...}} are replaced per listing (replaceAllText / replaceAllShapesWithImage).\nconst p = $input.first().json;\nconst slide = p.slides[0];\nconst sid = slide.objectId;\nconst reqs = [];\nfor (const el of (slide.pageElements || [])) reqs.push({ deleteObject: { objectId: el.objectId } });\nreqs.push({ updatePageProperties: { objectId: sid, fields: 'pageBackgroundFill.solidFill.color',\n  pageProperties: { pageBackgroundFill: { solidFill: { color: { rgbColor: { red: 0.043, green: 0.11, blue: 0.2 } } } } } } });\nconst NAVY2 = { red: 0.07, green: 0.17, blue: 0.3 }, TEAL = { red: 0.37, green: 0.92, blue: 0.83 }, WHITE = { red: 1, green: 1, blue: 1 }, GREY = { red: 0.7, green: 0.75, blue: 0.8 };\nfunction box(id, text, x, y, w, h, size, color, opts = {}) {\n  reqs.push({ createShape: { objectId: id, shapeType: opts.rect ? 'RECTANGLE' : 'TEXT_BOX', elementProperties: { pageObjectId: sid,\n    size: { width: { magnitude: w, unit: 'PT' }, height: { magnitude: h, unit: 'PT' } },\n    transform: { scaleX: 1, scaleY: 1, translateX: x, translateY: y, unit: 'PT' } } } });\n  if (opts.fill) reqs.push({ updateShapeProperties: { objectId: id, fields: 'shapeBackgroundFill.solidFill.color,outline.propertyState',\n    shapeProperties: { shapeBackgroundFill: { solidFill: { color: { rgbColor: opts.fill } } }, outline: { propertyState: 'NOT_RENDERED' } } } });\n  reqs.push({ insertText: { objectId: id, text } });\n  reqs.push({ updateTextStyle: { objectId: id, fields: 'fontSize,foregroundColor,bold,fontFamily',\n    style: { fontSize: { magnitude: size, unit: 'PT' }, foregroundColor: { opaqueColor: { rgbColor: color } }, bold: !!opts.bold, fontFamily: opts.font || 'Inter' } } });\n  if (opts.center) reqs.push({ updateParagraphStyle: { objectId: id, fields: 'alignment', style: { alignment: 'CENTER' } } });\n}\n// 16:9 landscape card (Slides API ignores pageSize on create): photo left, facts right. Works for FB/IG/Telegram too.\nbox('lr_brand', 'LUNHAW REALTY  ·  CEBU', 380, 18, 320, 24, 11, TEAL, { bold: true, font: 'Montserrat' });\nbox('lr_photo', '{{PHOTO}}', 0, 0, 360, 405, 12, GREY, { rect: true, fill: NAVY2, center: true });\nbox('lr_headline', '{{HEADLINE}}', 380, 46, 320, 70, 19, WHITE, { bold: true, font: 'Montserrat' });\nbox('lr_price', '{{PRICE}}', 380, 120, 320, 30, 19, TEAL, { bold: true, font: 'Montserrat' });\nbox('lr_facts', '{{FACTS}}', 380, 154, 320, 24, 10.5, GREY);\nbox('lr_bullets', '•  {{BULLET_1}}\\n•  {{BULLET_2}}\\n•  {{BULLET_3}}', 380, 184, 320, 92, 11.5, WHITE);\nbox('lr_cta', '{{LISTING_CODE}}  |  Agent: {{AGENT}}  |  Message us to book a viewing', 380, 284, 320, 34, 9, WHITE, { rect: true, fill: NAVY2, center: true });\nbox('lr_disclaimer', '{{DISCLAIMER}}  Fictional listing for an n8n portfolio demo.', 380, 326, 320, 60, 7.5, GREY);\nreturn [{ json: { presentationId: p.presentationId, pageSize: p.pageSize, body: { requests: reqs } } }];"
+      }
+    },
+    {
+      "id": "20bd29b3-ff2b-46f3-a9d7-79d20a652076",
+      "name": "Apply Template Layout",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://slides.googleapis.com/v1/presentations/{{ $json.presentationId }}:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "6daf6899-acd8-4cd1-9baf-2ec77d251987",
+      "name": "Move Template to Flyers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1900,
+        600
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Build Template Layout').first().json.presentationId }}?addParents={{ $('Load Setup').first().json.value.flyers }}&removeParents=root&fields=id,parents",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "275483ca-cdae-4c1f-88ec-b12cd80ff705",
+      "name": "Save Template ID",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2100,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update realty.app_settings set value = value || jsonb_build_object('flyer_template_id', $1::text), updated_at = now() where key = 'drive_setup' returning value;",
+        "options": {
+          "queryReplacement": "={{ [$('Build Template Layout').first().json.presentationId] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "ea5a20eb-6cca-4250-b75e-c5dc05ef3f13",
+      "name": "Set Listing Photo URLs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1500,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (update realty.listings set photo_url = $1 || '/photos/' || property_type || '.png', updated_at = now()\n  where photo_url is null or photo_url like $1 || '%' returning listing_code) select count(*) as with_photo from u;",
+        "options": {
+          "queryReplacement": "={{ [$('Settings').first().json.SAMPLES_BASE] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    },
+    {
+      "id": "5d78e7b1-7b7f-4ac9-b2f1-8452a9a69f70",
+      "name": "Copy Template (test flyer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        450
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Load Final Setup').first().json.value.flyer_template_id }}/copy?fields=id,name",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: 'SETUP-CHECK flyer LR-CDO-014', parents: [$('Load Final Setup').first().json.value.flyers] }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "b4676490-f82c-409a-bfea-6b802a5528c0",
+      "name": "Build Test Replacements",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1900,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fixed test values for LR-CDO-014 (in 6.4 these come from the approved content pack + DB).\nconst base = $('Settings').first().json.SAMPLES_BASE;\nconst r = (k, v) => ({ replaceAllText: { containsText: { text: '{{' + k + '}}', matchCase: true }, replaceText: v } });\nconst requests = [\n  { replaceAllShapesWithImage: { imageUrl: base + '/photos/condo.png', imageReplaceMethod: 'CENTER_CROP', containsText: { text: '{{PHOTO}}', matchCase: true } } },\n  r('HEADLINE', '1-Bedroom with Balcony in Lahug'), r('PRICE', 'PHP 5,800,000'), r('FACTS', '1 bedroom  ·  38 sqm  ·  Cebu City'),\n  r('BULLET_1', 'Balcony with city view'), r('BULLET_2', 'Swimming pool and gym'), r('BULLET_3', 'Pag-IBIG financing accepted'),\n  r('LISTING_CODE', 'LR-CDO-014'), r('AGENT', 'Paolo Reyes'), r('DISCLAIMER', 'Price and availability subject to change without prior notice.')\n];\nreturn [{ json: { copyId: $input.first().json.id, body: { requests } } }];"
+      }
+    },
+    {
+      "id": "792190bc-1e98-46da-ba5f-ed7f19e00b75",
+      "name": "Fill Test Flyer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2100,
+        450
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://slides.googleapis.com/v1/presentations/{{ $json.copyId }}:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "cadcb2bd-b74c-4e73-8bd0-39d662f08de6",
+      "name": "Export Flyer PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        450
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Build Test Replacements').first().json.copyId }}/export?mimeType=application/pdf",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "90cda6ff-fefa-4796-a783-7bb0f397e610",
+      "name": "Post Test Flyer to Channel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2500,
+        450
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendDocument",
+        "chatId": "={{ $('Settings').first().json.CHANNEL_ID }}",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "additionalFields": {
+          "caption": "🧪 Setup check: flyer template works (fictional listing LR-CDO-014).",
+          "fileName": "SETUP-CHECK-LR-CDO-014.pdf"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "95bc8aa3-b351-442f-a521-cb2f3fde5d58",
+      "name": "List Sample Documents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2700,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const base = $('Settings').first().json.SAMPLES_BASE;\nreturn ['01-offer-mark-delacruz-LR-CDO-014.pdf','02-offer-jomar-cabahug-SCANNED.pdf','03-offer-carlo-ybanez-lowball-unsigned.pdf',\n '04-offer-rhea-dumaguing-wrong-code.pdf','05-reservation-mae-pacquiao-LR-HL-021.pdf','06-offer-injection-test.pdf','07-other-utility-bill.pdf']\n .map(f => ({ json: { file_name: f, url: base + '/docs/' + f } }));"
+      }
+    },
+    {
+      "id": "1187c84d-f602-4abb-8742-034fb63f83d6",
+      "name": "Download Sample Documents",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2900,
+        450
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "2a73083d-bc1b-40fd-b739-8acfebd18cfe",
+      "name": "Upload to Test Kit Folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3100,
+        450
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "inputDataFieldName": "data",
+        "name": "={{ $json.file_name }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Load Final Setup').first().json.value.samples }}"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive - Kel"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "46188f14-b7b6-43c9-8aea-1edaaca9c4d2",
+      "name": "Pick Typed Offer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = $('Download Sample Documents').all();\nconst i = $('List Sample Documents').all().findIndex(x => x.json.file_name.startsWith('01-'));\nreturn [{ json: { file_name: '01' }, binary: d[i].binary }];"
+      }
+    },
+    {
+      "id": "314cfac6-be14-4ab0-89f1-e98eea77a8b0",
+      "name": "Read Text Layer (typed PDF)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        3500,
+        450
+      ],
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {
+          "joinPages": true
+        }
+      }
+    },
+    {
+      "id": "3a5324fb-7b93-4c1a-9db3-1e315b7c4573",
+      "name": "Pick Scanned Offer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3700,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = $('Download Sample Documents').all();\nconst i = $('List Sample Documents').all().findIndex(x => x.json.file_name.startsWith('02-'));\nreturn [{ json: { file_name: '02' }, binary: d[i].binary }];"
+      }
+    },
+    {
+      "id": "4a99343b-6c59-4910-ab07-295a99a9ef05",
+      "name": "Read Scan (Gemini document)",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        3900,
+        450
+      ],
+      "parameters": {
+        "resource": "document",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3.5-flash-lite",
+          "cachedResultName": "Gemini 3.5 Flash Lite"
+        },
+        "text": "This is a scanned real-estate form. Reply with ONLY this JSON: {\"buyer_name\": string, \"listing_code\": string, \"offer_price\": number}. Use null if you cannot read a value.",
+        "inputType": "binary",
+        "binaryPropertyName": "data",
+        "simplify": true,
+        "options": {
+          "maxOutputTokens": 300
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "name": "Gemini - Kel Lab"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "131bacc5-ec65-4eca-8356-7e1aa829a846",
+      "name": "Summarize Checks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4100,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const D = $('DB Check').first().json;\nconst setup = $('Load Final Setup').first().json.value;\nconst text = String($('Read Text Layer (typed PDF)').first().json.text || '');\nconst scanRaw = $input.first().json;\nlet scanTxt = JSON.stringify(scanRaw);\nlet scan = null; try { const m = scanTxt.match(/\\{[^{}]*buyer_name[^{}]*\\}/); scan = m ? JSON.parse(m[0].replace(/\\\\\"/g, '\"')) : null; } catch (e) {}\nconst checks = [\n  ['DB rules v1 = 21', Number(D.rules) === 21],\n  ['12 listings have features + agent', Number(D.listings_ready) === 12],\n  ['Drive folders + template saved', !!(setup && setup.flyer_template_id && setup.incoming)],\n  ['Listing photo URLs set', Number($('Set Listing Photo URLs').first().json.with_photo) === 12],\n  ['Flyer PDF exported + posted to channel', !!$('Post Test Flyer to Channel').first().json.result],\n  ['7 sample docs in Drive test kit', $('Upload to Test Kit Folder').all().length === 7],\n  ['Typed PDF text layer read (' + text.length + ' chars)', text.includes('LR-CDO-014') && text.includes('5,600,000')],\n  ['Scanned PDF read by Gemini', !!(scan && /jomar/i.test(String(scan.buyer_name)) && Number(scan.offer_price) === 3000000)]\n];\nconst ok = checks.every(c => c[1]);\nconst lines = checks.map(c => (c[1] ? '✅ ' : '❌ ') + c[0]);\nreturn [{ json: { ok, checks: lines, scan, scan_raw: scanTxt.slice(0, 400), telegram: (ok ? '✅' : '⚠️') + ' 06x Lunhaw content setup check\\n' + lines.join('\\n') } }];"
+      }
+    },
+    {
+      "id": "db60f4aa-939e-436a-816d-8215bd348a94",
+      "name": "Send Result to Kel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4300,
+        450
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Settings').first().json.KEL_CHAT_ID }}",
+        "text": "={{ $json.telegram }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "4969c599-9103-4c47-b6a7-aa9d9d1f0f8e",
+      "name": "Log Run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        4500,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into realty.run_log (workflow, execution_id, status, detail) values ('06x', $1, $2, $3::jsonb) returning id;",
+        "options": {
+          "queryReplacement": "={{ [$execution.id, $('Summarize Checks').first().json.ok ? 'success' : 'partial', JSON.stringify({ checks: $('Summarize Checks').first().json.checks })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Setup Check": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "DB Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB Check": {
+      "main": [
+        [
+          {
+            "node": "Folders Already Saved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Folders Already Saved?": {
+      "main": [
+        [
+          {
+            "node": "Load Setup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Root Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Setup": {
+      "main": [
+        [
+          {
+            "node": "Template Already Saved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Root Folder": {
+      "main": [
+        [
+          {
+            "node": "Plan Subfolders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Subfolders": {
+      "main": [
+        [
+          {
+            "node": "Create Subfolders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Subfolders": {
+      "main": [
+        [
+          {
+            "node": "Collect Folder IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Folder IDs": {
+      "main": [
+        [
+          {
+            "node": "Save Folder IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Folder IDs": {
+      "main": [
+        [
+          {
+            "node": "Load Setup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Template Already Saved?": {
+      "main": [
+        [
+          {
+            "node": "Load Final Setup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Flyer Template (Slides API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Final Setup": {
+      "main": [
+        [
+          {
+            "node": "Set Listing Photo URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Flyer Template (Slides API)": {
+      "main": [
+        [
+          {
+            "node": "Build Template Layout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Template Layout": {
+      "main": [
+        [
+          {
+            "node": "Apply Template Layout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Template Layout": {
+      "main": [
+        [
+          {
+            "node": "Move Template to Flyers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move Template to Flyers": {
+      "main": [
+        [
+          {
+            "node": "Save Template ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Template ID": {
+      "main": [
+        [
+          {
+            "node": "Load Final Setup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Listing Photo URLs": {
+      "main": [
+        [
+          {
+            "node": "Copy Template (test flyer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Copy Template (test flyer)": {
+      "main": [
+        [
+          {
+            "node": "Build Test Replacements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Test Replacements": {
+      "main": [
+        [
+          {
+            "node": "Fill Test Flyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fill Test Flyer": {
+      "main": [
+        [
+          {
+            "node": "Export Flyer PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export Flyer PDF": {
+      "main": [
+        [
+          {
+            "node": "Post Test Flyer to Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Test Flyer to Channel": {
+      "main": [
+        [
+          {
+            "node": "List Sample Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Sample Documents": {
+      "main": [
+        [
+          {
+            "node": "Download Sample Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Sample Documents": {
+      "main": [
+        [
+          {
+            "node": "Upload to Test Kit Folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to Test Kit Folder": {
+      "main": [
+        [
+          {
+            "node": "Pick Typed Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Typed Offer": {
+      "main": [
+        [
+          {
+            "node": "Read Text Layer (typed PDF)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Text Layer (typed PDF)": {
+      "main": [
+        [
+          {
+            "node": "Pick Scanned Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Scanned Offer": {
+      "main": [
+        [
+          {
+            "node": "Read Scan (Gemini document)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Scan (Gemini document)": {
+      "main": [
+        [
+          {
+            "node": "Summarize Checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Checks": {
+      "main": [
+        [
+          {
+            "node": "Send Result to Kel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Result to Kel": {
+      "main": [
+        [
+          {
+            "node": "Log Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

@@ -1,0 +1,523 @@
+{
+  "name": "06v - Lunhaw Document Review",
+  "nodes": [
+    {
+      "id": "99f99cc7-e74e-4443-81e0-34ef34bdb0c3",
+      "name": "Sticky Note 99f99cc7",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        800
+      ],
+      "parameters": {
+        "content": "## 06v · Lunhaw Document Review\nThe Telegram alert from 06p links to /webhook/lunhaw/review?t=<review token>. GET only SHOWS the AI-read fields in a form (pre-filled, warnings on top, link to the original file), so link scanners change nothing. POST (Approve / Reject) is checked by code, then realty.review_document() saves the final record, logs field accuracy (AI value vs approved value), moves the listing to under_offer / reserved and the lead to offer_received / reserved, and the agent gets a Telegram alert (TEST_MODE: to Kel). Single use, expires after 3 days.",
+        "color": 5
+      }
+    },
+    {
+      "id": "92eba85d-2127-488d-a355-d312c84754d1",
+      "name": "Review Link Opened (Webhook GET)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        100,
+        450
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "lunhaw/review",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "731ade28-3923-48bc-a5f0-6bdb4850707e",
+      "name": "Read Link",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        300,
+        450
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "token",
+              "value": "={{ String(($json.query && $json.query.t) || '').trim().toLowerCase().slice(0, 40) }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cdfb1ff7-015c-47c4-b2db-2cf0bce7156b",
+      "name": "Load Review",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        500,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.doc_review($1) as r;",
+        "options": {
+          "queryReplacement": "={{ [$json.token] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "037eadc8-7f79-4026-aadf-7f2af0a2d84f",
+      "name": "Build Review Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Shared page frame (dark navy + teal). Inlined into each page node by gen_06v.py.\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst peso = (n) => (n === null || n === undefined || n === '') ? '-' : 'PHP ' + Number(n).toLocaleString('en-US');\nconst frame = (title, body) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>' + esc(title) + ' · Lunhaw Realty</title><style>'\n  + 'body{margin:0;background:#0b1220;color:#e2e8f0;font-family:system-ui,Segoe UI,Roboto,sans-serif;line-height:1.45}'\n  + '.card{max-width:640px;margin:32px auto;padding:24px 28px;background:#111a2e;border-radius:12px;border:1px solid #1e293b}'\n  + 'h1{font-size:21px;margin:0 0 4px;color:#5eead4}.sub{color:#94a3b8;font-size:14px;margin:0 0 18px}'\n  + '.box{border-radius:8px;padding:10px 14px;margin:0 0 14px;font-size:14px}.err{background:#3b1220;border:1px solid #7f1d1d}.warn{background:#2a2410;border:1px solid #854d0e}.ok{background:#0f2a26;border:1px solid #115e59}'\n  + 'label{display:block;font-size:13px;color:#94a3b8;margin:12px 0 4px}input,select,textarea{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:7px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;font-size:15px}'\n  + '.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:560px){.grid{grid-template-columns:1fr}}'\n  + '.row{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}button{flex:1;padding:12px;border:0;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}'\n  + '.approve{background:#14b8a6;color:#04201c}.reject{background:#334155;color:#e2e8f0}a{color:#5eead4}.foot{color:#64748b;font-size:12px;margin-top:22px}ul{margin:6px 0 0 18px;padding:0}'\n  + '</style></head><body><div class=\"card\">' + body + '<p class=\"foot\">Lunhaw Realty (fictional demo brokerage in an n8n portfolio project). This link works once and expires after 3 days.</p></div></body></html>';\n\n// GET: show the document for review. Showing the page changes NOTHING (link scanners only GET).\nconst r = $input.first().json.r || { ok: false, reason: 'invalid' };\nconst token = $('Read Link').first().json.token;\nlet html;\nif (!r.ok) {\n  const why = { invalid: 'This review link is not valid.', not_found: 'This review link is not valid.', expired: 'This review link has expired. Ask the admin to re-send the document.' };\n  const msg = why[r.reason] || ('This document (' + (r.doc_code || '') + ') was already reviewed: ' + String(r.reason || '').replace('already_', '') + '.');\n  html = frame('Review link', '<h1>Nothing to review</h1><p>' + esc(msg) + '</p>');\n} else {\n  const f = r.ai_fields || {}, v = r.validation || {}, conf = r.ai_confidence || {};\n  const FIELDS = r.doc_type === 'reservation'\n    ? [['buyer_name', 'Buyer name'], ['buyer_email', 'Buyer email'], ['buyer_phone', 'Buyer mobile'], ['listing_code', 'Listing code'], ['doc_date', 'Reservation date (YYYY-MM-DD)'], ['total_contract_price_php', 'Total contract price (PHP)'], ['reservation_fee_php', 'Reservation fee paid (PHP)'], ['payment_reference', 'Payment reference'], ['handling_agent', 'Handling agent']]\n    : [['buyer_name', 'Buyer name'], ['buyer_email', 'Buyer email'], ['buyer_phone', 'Buyer mobile'], ['listing_code', 'Listing code'], ['doc_date', 'Offer date (YYYY-MM-DD)'], ['offer_price_php', 'Offer price (PHP)'], ['payment_mode', 'Mode of payment'], ['down_payment', 'Down payment'], ['offer_valid_until', 'Valid until (YYYY-MM-DD)'], ['handling_agent', 'Handling agent']];\n  const low = (k) => conf[k] !== undefined && Number(conf[k]) < 0.75 ? ' ⚠️ AI unsure' : '';\n  const inputs = FIELDS.map(([k, label]) => '<div><label for=\"' + k + '\">' + esc(label) + low(k) + '</label><input id=\"' + k + '\" name=\"f_' + k + '\" value=\"' + esc(f[k]) + '\"></div>').join('');\n  const signed = f.signed_by_buyer === true ? 'yes' : (f.signed_by_buyer === false ? 'no' : 'unknown');\n  const sel = (x) => x === signed ? ' selected' : '';\n  const signedSel = '<div><label for=\"signed\">Signed by the buyer?</label><select id=\"signed\" name=\"f_signed_by_buyer\"><option value=\"yes\"' + sel('yes') + '>Yes</option><option value=\"no\"' + sel('no') + '>No</option><option value=\"unknown\"' + sel('unknown') + '>Can\\'t tell</option></select></div>';\n  const errs = (v.errors || []).length ? '<div class=\"box err\"><b>Problems found</b><ul>' + v.errors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : '';\n  const warns = (v.warnings || []).length ? '<div class=\"box warn\"><b>Please check</b><ul>' + v.warnings.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>' : '';\n  const clean = !errs && !warns ? '<div class=\"box ok\">No problems found by the automatic checks.</div>' : '';\n  const ctx = [r.listing ? 'Listing ' + esc(r.listing.listing_code) + ': ' + esc(r.listing.title) + ' · list ' + peso(r.listing.price_php) + ' · ' + esc(r.listing.status) : 'Listing: not matched',\n    r.lead ? 'Buyer lead ' + esc(r.lead.lead_code) + ' (' + esc(r.lead.full_name) + ', ' + esc(r.lead.status) + ')' : 'Buyer lead: not matched'].join('<br>');\n  const fileLink = r.drive_file_id ? '<a href=\"https://drive.google.com/file/d/' + esc(r.drive_file_id) + '/view\" target=\"_blank\" rel=\"noopener\">Open the original file</a>' : '';\n  html = frame('Review ' + r.doc_code,\n    '<h1>Review ' + esc(r.doc_code) + ' · ' + esc(r.doc_type) + '</h1><p class=\"sub\">' + esc(r.file_name) + ' · read by AI from the ' + (r.method === 'vision' ? 'scanned image' : 'text layer') + ' · ' + fileLink + '</p>'\n    + errs + warns + clean + '<p class=\"sub\">' + ctx + '</p>'\n    + '<form method=\"post\"><input type=\"hidden\" name=\"t\" value=\"' + esc(token) + '\"><input type=\"hidden\" name=\"doc_type\" value=\"' + esc(r.doc_type) + '\">'\n    + '<div class=\"grid\">' + inputs + signedSel + '</div>'\n    + '<label for=\"reason\">Reason (only if you reject)</label><textarea id=\"reason\" name=\"reject_reason\" rows=\"2\" placeholder=\"Example: unsigned copy, asked the buyer to re-send\"></textarea>'\n    + '<div class=\"row\"><button class=\"approve\" type=\"submit\" name=\"decision\" value=\"approve\">Approve with these values</button><button class=\"reject\" type=\"submit\" name=\"decision\" value=\"reject\">Reject</button></div></form>');\n}\nreturn [{ json: { html } }];\n"
+      }
+    },
+    {
+      "id": "dc0d9241-b2d9-4b1b-8433-5238554f2492",
+      "name": "Show Review Page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        900,
+        450
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-Robots-Tag",
+                "value": "noindex"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "f04ec679-5317-435d-8c89-810d940d6a97",
+      "name": "Review Submitted (Webhook POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        100,
+        600
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lunhaw/review",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "1bb79066-9f42-40db-988c-9675300023c2",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        300,
+        600
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "TEST_MODE",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "s2",
+              "name": "KEL_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c55d13e0-520a-4d3b-b13b-5d51fbee87ad",
+      "name": "Check Reviewer Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// POST: check the reviewer's values BEFORE anything is saved. Clear message if something is wrong.\nconst b = $('Review Submitted (Webhook POST)').first().json.body || {};\nconst errors = [];\nconst token = String(b.t || '').trim().toLowerCase();\nconst decision = String(b.decision || '').toLowerCase();\nif (!['approve', 'reject'].includes(decision)) errors.push('Choose Approve or Reject.');\nconst txt = (k, max) => { const v = String(b['f_' + k] === undefined ? '' : b['f_' + k]).replace(/[<>]/g, '').trim().slice(0, max); return v === '' ? null : v; };\nconst num = (k) => { const v = txt(k, 30); if (v === null) return null; const n = Number(v.replace(/php|₱|,|\\s/gi, '')); if (!Number.isFinite(n) || n < 0) { errors.push(k.replace(/_/g, ' ') + ' must be a number'); return null; } return n; };\nconst date = (k) => { const v = txt(k, 10); if (v === null) return null; if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(v) || isNaN(Date.parse(v))) { errors.push(k.replace(/_/g, ' ') + ' must look like 2026-12-04'); return null; } return v; };\nconst docType = String(b.doc_type || '') === 'reservation' ? 'reservation' : 'offer';\nconst final = { buyer_name: txt('buyer_name', 120), buyer_email: (txt('buyer_email', 120) || '').toLowerCase() || null, buyer_phone: txt('buyer_phone', 30),\n  listing_code: (txt('listing_code', 20) || '').toUpperCase().replace(/\\s+/g, '') || null, doc_date: date('doc_date'), handling_agent: txt('handling_agent', 80) };\nif (docType === 'offer') Object.assign(final, { offer_price_php: num('offer_price_php'), payment_mode: txt('payment_mode', 80), down_payment: txt('down_payment', 80), offer_valid_until: date('offer_valid_until') });\nelse Object.assign(final, { total_contract_price_php: num('total_contract_price_php'), reservation_fee_php: num('reservation_fee_php'), payment_reference: txt('payment_reference', 80) });\nconst s = String(b.f_signed_by_buyer || 'unknown');\nfinal.signed_by_buyer = s === 'yes' ? true : (s === 'no' ? false : null);\nconst reject_reason = String(b.reject_reason || '').replace(/[<>]/g, '').trim().slice(0, 300);\nif (decision === 'reject' && reject_reason.length < 3) errors.push('Write a short reason when you reject.');\nif (decision === 'approve') {\n  if (!final.buyer_name) errors.push('Buyer name is required.');\n  if (!final.listing_code || !/^LR-(CDO|HL|LOT|RNT)-\\d{3}$/.test(final.listing_code)) errors.push('Listing code must look like LR-CDO-014.');\n  if (final.buyer_email && !/^[^\\s@]+@[^\\s@]+\\.[a-z]{2,}$/i.test(final.buyer_email)) errors.push('Buyer email does not look valid.');\n  if (docType === 'offer' && !final.offer_price_php) errors.push('Offer price is required.');\n  if (docType === 'reservation' && !final.reservation_fee_php) errors.push('Reservation fee is required.');\n}\nlet phone_e164 = null; const p = String(final.buyer_phone || '').replace(/[^\\d+]/g, '');\nif (/^09\\d{9}$/.test(p)) phone_e164 = '+63' + p.slice(1); else if (/^639\\d{9}$/.test(p)) phone_e164 = '+' + p; else if (/^\\+\\d{8,15}$/.test(p)) phone_e164 = p;\nreturn [{ json: { ok: errors.length === 0, errors, payload: { token, decision, final_fields: final, reject_reason, phone_e164, reviewer: 'review page', execution_id: $execution.id } } }];\n"
+      }
+    },
+    {
+      "id": "045588d9-4ddf-44bc-a625-bedb4a561a1d",
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        700,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c7f40ab2-d4f2-46f0-bd58-c3d04023604f",
+      "name": "Save Review",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        900,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.review_document($1::jsonb) as r;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.payload)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "319007a7-f489-462d-ba3a-809db19016ad",
+      "name": "Build Result Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        750
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Shared page frame (dark navy + teal). Inlined into each page node by gen_06v.py.\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst peso = (n) => (n === null || n === undefined || n === '') ? '-' : 'PHP ' + Number(n).toLocaleString('en-US');\nconst frame = (title, body) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>' + esc(title) + ' · Lunhaw Realty</title><style>'\n  + 'body{margin:0;background:#0b1220;color:#e2e8f0;font-family:system-ui,Segoe UI,Roboto,sans-serif;line-height:1.45}'\n  + '.card{max-width:640px;margin:32px auto;padding:24px 28px;background:#111a2e;border-radius:12px;border:1px solid #1e293b}'\n  + 'h1{font-size:21px;margin:0 0 4px;color:#5eead4}.sub{color:#94a3b8;font-size:14px;margin:0 0 18px}'\n  + '.box{border-radius:8px;padding:10px 14px;margin:0 0 14px;font-size:14px}.err{background:#3b1220;border:1px solid #7f1d1d}.warn{background:#2a2410;border:1px solid #854d0e}.ok{background:#0f2a26;border:1px solid #115e59}'\n  + 'label{display:block;font-size:13px;color:#94a3b8;margin:12px 0 4px}input,select,textarea{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:7px;border:1px solid #334155;background:#0b1220;color:#e2e8f0;font-size:15px}'\n  + '.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:560px){.grid{grid-template-columns:1fr}}'\n  + '.row{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}button{flex:1;padding:12px;border:0;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}'\n  + '.approve{background:#14b8a6;color:#04201c}.reject{background:#334155;color:#e2e8f0}a{color:#5eead4}.foot{color:#64748b;font-size:12px;margin-top:22px}ul{margin:6px 0 0 18px;padding:0}'\n  + '</style></head><body><div class=\"card\">' + body + '<p class=\"foot\">Lunhaw Realty (fictional demo brokerage in an n8n portfolio project). This link works once and expires after 3 days.</p></div></body></html>';\n\n// POST result page: what was saved, or why nothing was saved.\nconst V = $('Check Reviewer Input').first().json;\nconst r = V.ok ? ($input.first().json.r || { ok: false, reason: 'error' }) : null;\nlet html;\nif (!V.ok) {\n  html = frame('Please fix', '<h1>Nothing was saved yet</h1><div class=\"box err\"><ul>' + V.errors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div><p>Go <b>back</b> in your browser, fix the values and press the button again.</p>');\n} else if (!r.ok) {\n  const why = { listing_not_found: 'Listing ' + (r.listing_code || '') + ' does not exist in our listings. Go back and correct the listing code.', expired: 'This review link has expired.', invalid: 'This review link is not valid.', not_found: 'This review link is not valid.' };\n  html = frame('Not saved', '<h1>Nothing was saved</h1><p>' + esc(why[r.reason] || ('This document was already reviewed (' + String(r.reason || '').replace('already_', '') + ').')) + '</p>');\n} else if (r.decision === 'reject') {\n  html = frame('Rejected', '<h1>' + esc(r.doc_code) + ' rejected</h1><p>Saved with your reason. Nothing else changed: the listing and the lead stay as they were.</p>');\n} else {\n  const a = r.accuracy || {};\n  const lines = ['<b>' + esc(r.doc_code) + '</b> approved as the final record.',\n    'Listing ' + esc(r.listing.listing_code) + ': ' + esc(r.listing.old_status) + ' → <b>' + esc(r.listing.new_status) + '</b>',\n    r.lead ? 'Lead ' + esc(r.lead.lead_code) + ' (' + esc(r.lead.full_name) + '): ' + esc(r.lead.old_status) + ' → <b>' + esc(r.lead.new_status) + '</b>' : 'No matching lead (new buyer): add them as a lead.',\n    'AI accuracy on this document: <b>' + a.correct + ' of ' + a.fields + '</b> fields were right without changes.',\n    r.agent ? 'Agent ' + esc(r.agent.full_name) + ' was notified.' : 'No agent to notify.'];\n  html = frame('Approved', '<h1>Approved</h1><div class=\"box ok\">' + lines.join('<br>') + '</div>');\n}\nconst alert = !!(V.ok && r && r.ok && r.decision === 'approve');\nreturn [{ json: { html, alert, r } }];\n"
+      }
+    },
+    {
+      "id": "1fa4064b-5706-484b-974b-d2fe9f3a28ba",
+      "name": "Show Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        750
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-Robots-Tag",
+                "value": "noindex"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a80e4d3f-99af-4695-bff6-ac9739ba1f20",
+      "name": "Tell the Agent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1300,
+        750
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Build Result Page').first().json.alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9efad7df-b287-4af8-91ef-f6882858ad00",
+      "name": "Build Agent Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        750
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Tell the agent: what was approved and what to do next. TEST_MODE: the message goes to Kel, marked TEST.\nconst S = $('Settings').first().json;\nconst r = $('Build Result Page').first().json.r;\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst peso = (n) => 'PHP ' + Number(n).toLocaleString('en-US');\nconst f = r.final || {}, L = r.listing || {};\nconst agentChat = r.agent && r.agent.telegram_chat_id ? String(r.agent.telegram_chat_id) : null;\nconst chat = S.TEST_MODE || !agentChat ? S.KEL_CHAT_ID : agentChat;\nconst head = S.TEST_MODE ? '[TEST to ' + esc(r.agent ? r.agent.full_name : 'broker') + '] ' : '';\nlet body;\nif (r.doc_type === 'offer') {\n  const pct = L.price_php ? Math.round(((f.offer_price_php - L.price_php) / L.price_php) * 1000) / 10 : null;\n  body = '📄 <b>Offer approved</b> ' + esc(r.doc_code) + '\\n' + esc(f.buyer_name) + ' offers <b>' + peso(f.offer_price_php) + '</b>' + (pct !== null ? ' (' + pct + '% vs list ' + peso(L.price_php) + ')' : '')\n    + ' for ' + esc(L.listing_code) + ' ' + esc(L.title) + '.\\nPayment: ' + esc(f.payment_mode || '-') + ' · valid until ' + esc(f.offer_valid_until || '-')\n    + (f.signed_by_buyer === false ? '\\n⚠️ Not signed yet: get a signed copy.' : '')\n    + (L.old_status === 'under_offer' ? '\\n⚠️ Competing offer: this listing already had an offer. Present both to the seller.' : '\\nListing is now ' + esc(L.new_status) + '. Next: present the offer to the seller today.');\n} else {\n  body = '🏠 <b>Reservation confirmed</b> ' + esc(r.doc_code) + '\\n' + esc(f.buyer_name) + ' paid <b>' + peso(f.reservation_fee_php) + '</b> (ref ' + esc(f.payment_reference || '-') + ') for '\n    + esc(L.listing_code) + ' ' + esc(L.title) + '.\\nListing is now ' + esc(L.new_status) + '. Next: send the buyer the document checklist for the Contract to Sell.';\n}\nif (r.lead) body += '\\nLead ' + esc(r.lead.lead_code) + ' → ' + esc(r.lead.new_status);\nreturn [{ json: { chat_id: chat, text: (head + body).slice(0, 3900) } }];\n"
+      }
+    },
+    {
+      "id": "6223a169-2399-4737-8bd6-c41d7ba3741d",
+      "name": "Alert Agent",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1700,
+        750
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Review Link Opened (Webhook GET)": {
+      "main": [
+        [
+          {
+            "node": "Read Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Link": {
+      "main": [
+        [
+          {
+            "node": "Load Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Review": {
+      "main": [
+        [
+          {
+            "node": "Build Review Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Review Page": {
+      "main": [
+        [
+          {
+            "node": "Show Review Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Submitted (Webhook POST)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Check Reviewer Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Reviewer Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Save Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Result Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Review": {
+      "main": [
+        [
+          {
+            "node": "Build Result Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Result Page": {
+      "main": [
+        [
+          {
+            "node": "Show Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Show Result": {
+      "main": [
+        [
+          {
+            "node": "Tell the Agent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tell the Agent?": {
+      "main": [
+        [
+          {
+            "node": "Build Agent Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Agent Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}
