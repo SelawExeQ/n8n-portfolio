@@ -1,0 +1,219 @@
+{
+  "name": "06r - Lunhaw Content & Docs Weekly Report",
+  "nodes": [
+    {
+      "id": "23625d25-4ad6-468d-afa1-609cceb0f275",
+      "name": "Sticky Note 23625d25",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        800
+      ],
+      "parameters": {
+        "content": "## 06r · Lunhaw Content & Docs Weekly Report\nOne read-only SQL call (realty.content_docs_weekly) returns every number: content produced / published / revised, guardrail retries, documents by type and status, deals, human-checked AI accuracy per field, and stuck items. The Code node only formats it; it never invents numbers. Schedule runs only when published (kept manual during the trial).",
+        "color": 5
+      }
+    },
+    {
+      "id": "bfc5ffbd-d110-4001-9afb-14ef1864c6cd",
+      "name": "Run Report Now (Manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        450
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8306442c-ae65-4747-95aa-cecaa8e8ac9c",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        300,
+        450
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "TEST_MODE",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "r2",
+              "name": "KEL_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "DAYS",
+              "value": 7,
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6e545af2-f82b-48f1-b444-441fb8c58a69",
+      "name": "Load Report Numbers",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        500,
+        450
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.content_docs_weekly($1::int) as r;",
+        "options": {
+          "queryReplacement": "={{ [$json.DAYS] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "0b9258d0-acec-4b5d-b784-f06421e53fc2",
+      "name": "Build Report Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Turn the one SQL result into a short Telegram report (HTML). Numbers come only from the database.\nconst S = $('Settings').first().json;\nconst r = $input.first().json.r || {};\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst C = r.content || {}, D = r.documents || {}, X = r.deals || {}, A = r.accuracy || {}, K = r.stuck || {};\nconst list = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => v + ' ' + k.replace(/_/g, ' ')).join(', ') || 'none';\nconst pct = (ok, n) => (n ? Math.round((ok / n) * 100) + '%' : 'n/a');\nconst today = new Date().toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', year: 'numeric' });\nconst L = [];\nL.push('📊 <b>Lunhaw weekly report</b> · last ' + esc(r.days) + ' days to ' + esc(today));\nL.push('', '<b>Listing content</b>');\nL.push('• ' + (C.listings || 0) + ' listings, ' + (C.versions || 0) + ' versions, <b>' + (C.published || 0) + ' published</b>'\n  + (C.median_minutes_to_publish !== null && C.median_minutes_to_publish !== undefined ? ' (median ' + C.median_minutes_to_publish + ' min draft → publish)' : ''));\nL.push('• Broker asked for changes ' + (C.broker_revisions || 0) + '× · guardrail retries ' + (C.guardrail_retries || 0) + ' · AI failed ' + (C.ai_failed || 0));\nL.push('', '<b>Documents</b>');\nL.push('• ' + (D.received || 0) + ' received: ' + esc(list(D.by_type)) + ' · ' + (D.read_by_vision || 0) + ' read from a scan · ' + (D.duplicates_blocked || 0) + ' duplicate blocked');\nL.push('• ' + esc(list(D.by_status)) + (D.median_hours_to_review !== null && D.median_hours_to_review !== undefined ? ' · median review ' + D.median_hours_to_review + ' h' : ''));\nL.push('', '<b>Deals</b>');\nL.push('• ' + (X.offers || 0) + ' offers, ' + (X.reservations || 0) + ' reservations · now ' + (X.listings_under_offer || 0) + ' under offer, ' + (X.listings_reserved || 0) + ' reserved');\nL.push('', '<b>AI accuracy</b> (checked by a human)');\nif (A.all_fields) {\n  L.push('• This week ' + (A.week_correct || 0) + '/' + (A.week_fields || 0) + ' fields correct (' + pct(A.week_correct, A.week_fields) + ') · all time ' + A.all_correct + '/' + A.all_fields + ' (' + pct(A.all_correct, A.all_fields) + ')');\n  const weak = (A.weak_fields || []).slice(0, 4).map((w) => esc(w.field.replace(/_/g, ' ')) + ' ' + w.ok + '/' + w.n);\n  L.push(weak.length ? '• Double-check these fields: ' + weak.join(', ') : '• No field was wrong yet.');\n} else L.push('• No reviewed documents yet.');\nconst stuck = [];\nfor (const c of K.content_needs_human || []) stuck.push('• ' + esc(c.listing_code) + ' v' + c.version + ' content needs a human' + (c.ai_status === 'failed' ? ' (AI failed)' : ' (change limit or timeout)'));\nif (K.content_waiting_approval) stuck.push('• ' + K.content_waiting_approval + ' content pack(s) waiting for approval over 1 day');\nfor (const d of K.docs_waiting_review || []) stuck.push('• ' + esc(d.doc_code) + ' ' + esc(d.doc_type || 'document') + ' waiting for review ' + d.hours + ' h' + (d.link_expired ? ' ⚠️ link expired, re-run the processor' : ''));\nL.push('', '<b>Needs attention</b>');\nif (stuck.length) L.push(...stuck.slice(0, 10)); else L.push('✅ Nothing stuck.');\nif (S.TEST_MODE) L.push('', '<i>Demo data · Lunhaw Realty is fictional</i>');\nreturn [{ json: { chat_id: S.KEL_CHAT_ID, text: L.join('\\n').slice(0, 3900) } }];\n"
+      }
+    },
+    {
+      "id": "b49a2d71-5991-42db-9e66-af19104dd158",
+      "name": "Send Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        900,
+        450
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "37139271-3857-4d54-bebb-337c16e3b597",
+      "name": "Every Monday 8:30 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        600
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Report Now (Manual)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Load Report Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Report Numbers": {
+      "main": [
+        [
+          {
+            "node": "Build Report Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report Text": {
+      "main": [
+        [
+          {
+            "node": "Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday 8:30 AM": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

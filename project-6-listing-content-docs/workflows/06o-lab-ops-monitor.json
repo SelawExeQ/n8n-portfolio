@@ -1,0 +1,433 @@
+{
+  "name": "06o - Lab Ops Monitor",
+  "nodes": [
+    {
+      "id": "94b57407-ec00-4df6-83fa-94a91d464aeb",
+      "name": "Sticky Note 94b57407",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        800
+      ],
+      "parameters": {
+        "content": "## 06o · Lab Ops Monitor (capstone)\nOne weekly health check for all 6 projects. SOURCE = n8n_api reads every execution through the n8n public API (self-hosted or paid plan; add the n8n API credential to both API nodes). SOURCE = snapshot reads a real 7-day copy of the executions taken through the n8n MCP connection, because the Cloud free trial locks the API. Both give the same shape, so Prepare Runs → realty.save_ops_runs (idempotent upsert into ops_runs + health summary) → Telegram is identical.",
+        "color": 5
+      }
+    },
+    {
+      "id": "3fd5ab27-8a85-4123-afa8-8a52e7a8c845",
+      "name": "Run Monitor Now (Manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        450
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "877e51ba-6f4f-4288-b21d-ec832b9c1010",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        300,
+        450
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "o1",
+              "name": "SOURCE",
+              "value": "snapshot",
+              "type": "string"
+            },
+            {
+              "id": "o2",
+              "name": "SNAPSHOT_URL",
+              "value": "https://raw.githubusercontent.com/SelawExeQ/n8n-portfolio/main/project-6-listing-content-docs/samples/ops-snapshot/ops-snapshot-2026-12-05.json",
+              "type": "string"
+            },
+            {
+              "id": "o3",
+              "name": "DAYS",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "o4",
+              "name": "KEL_CHAT_ID",
+              "value": "YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "o5",
+              "name": "INSTANCE",
+              "value": "my-n8n",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "509a8db8-95d2-4abf-853c-cccb5544154c",
+      "name": "Live n8n API?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        500,
+        450
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.SOURCE }}",
+              "rightValue": "n8n_api",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2d587b13-f3e8-43b2-a6cc-415fefd61c59",
+      "name": "Get Workflows (n8n API)",
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        700,
+        450
+      ],
+      "parameters": {
+        "resource": "workflow",
+        "operation": "getAll",
+        "returnAll": true,
+        "filters": {
+          "activeWorkflows": false,
+          "excludePinnedData": true
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "4a4e27c4-8f7d-4fe1-9894-2ca5650ea5aa",
+      "name": "Get Executions (n8n API)",
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        900,
+        450
+      ],
+      "parameters": {
+        "resource": "execution",
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 1000,
+        "filters": {},
+        "options": {}
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "4c74da1c-655a-4793-a6b0-6f134204d888",
+      "name": "Shape API Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Put the two API lists into the same shape as the snapshot.\nconst executions = $('Get Executions (n8n API)').all().map((i) => i.json);\nconst workflows = $('Get Workflows (n8n API)').all().map((i) => ({ id: i.json.id, name: i.json.name, active: i.json.active === true }));\nreturn [{ json: { executions, workflows, captured_at: new Date().toISOString() } }];\n"
+      }
+    },
+    {
+      "id": "011ee9b7-85a1-4345-a8b9-929cc3c2518e",
+      "name": "Prepare Runs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Same input shape from both sources (n8n API or the snapshot): { executions: [...], workflows: [...] }.\n// Keep the last DAYS, add the workflow name and the project (from the name prefix \"05a - ...\" → P5).\nconst S = $('Settings').first().json;\nconst src = $input.first().json;\nconst executions = Array.isArray(src.executions) ? src.executions : [];\nconst workflows = Array.isArray(src.workflows) ? src.workflows : [];\nif (!executions.length || !workflows.length) throw new Error('Ops Monitor: no executions or workflows from source ' + S.SOURCE + '. Check the source before trusting a \"healthy\" report.');\nconst P = { '00': 'Shared', '01': 'P1 CoolBreeze leads', '02': 'P2 CoolBreeze revenue', '03': 'P3 Kalma intake', '04': 'P4 Kalma AI agent', '05': 'P5 Lunhaw leads', '06': 'P6 Lunhaw content' };\nconst byId = {};\nfor (const w of workflows) byId[String(w.id)] = w;\nconst project = (name) => { const m = /^(\\d\\d)/.exec(name || ''); return (m && P[m[1]]) || 'Other / archived'; };\n// Live API: the window ends now. Snapshot: it ends when the snapshot was taken, so an old snapshot still shows its full week.\nconst anchor = S.SOURCE === 'snapshot' && src.captured_at ? Date.parse(src.captured_at) : Date.now();\nconst since = anchor - Number(S.DAYS || 7) * 86400000;\n// A new n8n instance (e.g. self-hosted) restarts execution ids at 1, so ids are stored as \"<instance>:<id>\".\nconst inst = String(S.INSTANCE || 'n8n');\nconst runs = [];\nfor (const e of executions) {\n  const started = Date.parse(e.startedAt);\n  if (!Number.isFinite(started) || started < since) continue;\n  const w = byId[String(e.workflowId)];\n  const name = w ? w.name : '(deleted or archived workflow)';\n  // Older n8n API versions have no \"status\": derive it from finished / stoppedAt.\n  const status = e.status || (e.finished ? 'success' : (e.stoppedAt ? 'error' : 'running'));\n  runs.push({ execution_id: inst + ':' + e.id, workflow_id: String(e.workflowId), workflow_name: name, project: project(name), status, mode: e.mode || null, started_at: e.startedAt, stopped_at: e.stoppedAt || null });\n}\nconst published = workflows.filter((w) => w.active === true).map((w) => ({ id: String(w.id), name: w.name, project: project(w.name) }));\nreturn [{ json: { runs, published, source: S.SOURCE, captured_at: src.captured_at || null, kept: runs.length, received: executions.length } }];\n"
+      }
+    },
+    {
+      "id": "52c3f6f1-3528-4ac3-b64f-27b3a24a88ca",
+      "name": "Load Snapshot (GitHub)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        600
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.SNAPSHOT_URL }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "07464ee2-2991-4ee7-9f40-4d07832e51fe",
+      "name": "Save Runs & Get Health",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1100,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select realty.save_ops_runs($1::jsonb, $2::jsonb, $3::int, $4) as h;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.runs), JSON.stringify($json.published), $('Settings').first().json.DAYS, $json.source] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres - Lunhaw Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "95d78768-6108-4364-adf3-a5fd0b32d753",
+      "name": "Build Health Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Turn the database health summary into one Telegram message (HTML). Numbers come only from realty.save_ops_runs.\nconst S = $('Settings').first().json;\nconst prep = $('Prepare Runs').first().json;\nconst h = $input.first().json.h || {};\nconst esc = (s) => String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst T = h.totals || {};\nconst when = (iso) => new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });\nconst liveFailures = (h.failures || []).filter((f) => f.mode !== 'manual');\nconst healthy = !T.live_failed && !(h.stuck || []).length;\nconst L = [];\nL.push('🩺 <b>Lab Ops Monitor</b> · last ' + esc(h.days) + ' days · ' + (healthy ? '✅ healthy' : '⚠️ needs a look'));\nL.push('Source: ' + (h.source === 'snapshot' ? 'snapshot of real runs' + (prep.captured_at ? ' taken ' + esc(when(prep.captured_at)) : '') + ' (trial locks the n8n API)' : 'live n8n API'));\nL.push('', '<b>All projects</b>: ' + (T.runs || 0) + ' runs (' + (T.live_runs || 0) + ' live, ' + ((T.runs || 0) - (T.live_runs || 0)) + ' tests) · '\n  + (T.failed || 0) + ' failed (' + (T.live_failed || 0) + ' live) · error handler fired ' + (T.error_handler_runs || 0) + '×');\nL.push('');\nfor (const p of h.projects || []) {\n  L.push('• <b>' + esc(p.project) + '</b>: ' + p.runs + ' runs (' + p.live_runs + ' live) · ' + (p.failed ? p.failed + ' failed' + (p.live_failed ? ' (' + p.live_failed + ' live)' : ' (tests)') : '0 failed') + ' · median ' + p.median_s + ' s');\n}\nL.push('', '<b>Live failures</b>');\nif (liveFailures.length) for (const f of liveFailures.slice(0, 5)) L.push('• ' + esc(f.workflow) + ' #' + esc(String(f.execution_id).split(':').pop()) + ' (' + esc(f.mode) + ') ' + esc(when(f.started_at)));\nelse L.push('✅ None.');\nconst stuck = h.stuck || [];\nif (stuck.length) { L.push('', '<b>Stuck over 1 day</b>'); for (const s of stuck.slice(0, 5)) L.push('• ' + esc(s.workflow) + ' #' + esc(String(s.execution_id).split(':').pop()) + ' ' + esc(s.status)); }\nconst quiet = h.quiet || [];\nif (quiet.length) L.push('', '<b>Published but no runs this week</b> (check the trigger still works)', '• ' + quiet.slice(0, 12).map(esc).join(', '));\nL.push('', '<i>' + esc(prep.kept) + ' runs saved to ops_runs (safe to re-run)</i>');\nreturn [{ json: { chat_id: S.KEL_CHAT_ID, text: L.join('\\n').slice(0, 3900) } }];\n"
+      }
+    },
+    {
+      "id": "d3cea4bc-6b98-463e-a12d-ad3ee81d8277",
+      "name": "Send Health Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1500,
+        600
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Lunhaw Realty Bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "7043db87-9cbf-4390-b0bf-ed0299e86621",
+      "name": "Every Monday 8:45 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        600
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 45
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Monitor Now (Manual)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Live n8n API?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Live n8n API?": {
+      "main": [
+        [
+          {
+            "node": "Get Workflows (n8n API)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Load Snapshot (GitHub)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Workflows (n8n API)": {
+      "main": [
+        [
+          {
+            "node": "Get Executions (n8n API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Executions (n8n API)": {
+      "main": [
+        [
+          {
+            "node": "Shape API Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape API Data": {
+      "main": [
+        [
+          {
+            "node": "Prepare Runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Runs": {
+      "main": [
+        [
+          {
+            "node": "Save Runs & Get Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Snapshot (GitHub)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Runs & Get Health": {
+      "main": [
+        [
+          {
+            "node": "Build Health Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Health Message": {
+      "main": [
+        [
+          {
+            "node": "Send Health Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday 8:45 AM": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

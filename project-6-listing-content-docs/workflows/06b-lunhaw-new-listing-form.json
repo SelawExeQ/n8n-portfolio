@@ -1,0 +1,253 @@
+{
+  "name": "06b - Lunhaw New Listing Form",
+  "nodes": [
+    {
+      "id": "de103527-d6cb-4992-a055-e07a8427c6be",
+      "name": "Sticky Note de103527",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        640
+      ],
+      "parameters": {
+        "content": "## 06b · New Listing form → engine (POST /webhook/lunhaw/listing)\nThe secret header lives in the **Lunhaw Listing Webhook Secret** credential, never in the page. Dropdowns give clean values (agent id, type). One submission = one execution id = one idempotency key. No retry here: the engine is idempotent, but a retry after a slow AI call could look like a second submission to the agent.",
+        "color": 5
+      }
+    },
+    {
+      "id": "e6f632d8-2a53-4637-a998-5d07d09e795e",
+      "name": "New Listing Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        100,
+        450
+      ],
+      "parameters": {
+        "formTitle": "Lunhaw Realty: New Listing (demo)",
+        "formDescription": "For agents of the fictional Lunhaw Realty (n8n portfolio project). Use test data only. After you submit, the AI writes the portal text, Facebook and Instagram posts and a flyer; the broker approves before anything is published.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Agent",
+              "fieldName": "agent",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Paolo Reyes (AG-01)"
+                  },
+                  {
+                    "option": "Rica Mendoza (AG-02)"
+                  },
+                  {
+                    "option": "Jun Villanueva (AG-03)"
+                  },
+                  {
+                    "option": "Abby Santos (AG-04)"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Listing type",
+              "fieldName": "property_type",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Condo"
+                  },
+                  {
+                    "option": "House and lot"
+                  },
+                  {
+                    "option": "Lot"
+                  },
+                  {
+                    "option": "For rent"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Short title",
+              "fieldName": "title",
+              "fieldType": "text",
+              "placeholder": "2-bedroom condo with balcony, Lahug",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Area / barangay",
+              "fieldName": "area",
+              "fieldType": "text",
+              "placeholder": "Lahug",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "City or town",
+              "fieldName": "city",
+              "fieldType": "text",
+              "placeholder": "Cebu City",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Selling price in PHP (leave empty for rentals)",
+              "fieldName": "price_php",
+              "fieldType": "number",
+              "placeholder": "5800000",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Monthly rent in PHP (rentals only)",
+              "fieldName": "monthly_rent_php",
+              "fieldType": "number",
+              "placeholder": "18000",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Bedrooms (0 = studio; leave empty for a lot)",
+              "fieldName": "bedrooms",
+              "fieldType": "number",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Floor area in sqm (leave empty for a lot)",
+              "fieldName": "floor_area_sqm",
+              "fieldType": "number",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Lot area in sqm (house and lot, lot)",
+              "fieldName": "lot_area_sqm",
+              "fieldType": "number",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Pag-IBIG financing accepted?",
+              "fieldName": "pagibig",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Yes"
+                  },
+                  {
+                    "option": "No / not sure"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Features (one per line, max 8)",
+              "fieldName": "features",
+              "fieldType": "textarea",
+              "placeholder": "balcony\ncity view\nswimming pool",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Notes for the writer (facts only; no phone numbers or links)",
+              "fieldName": "highlights",
+              "fieldType": "textarea",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Photo link (https, optional; a placeholder photo is used if empty)",
+              "fieldName": "photo_url",
+              "fieldType": "text",
+              "requiredField": false
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "path": "lunhaw-new-listing",
+          "appendAttribution": false,
+          "buttonLabel": "Create content pack",
+          "ignoreBots": true,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Salamat! The content pack is being written. The broker gets it in Telegram for approval."
+            }
+          },
+          "customCss": ":root{--color-background:#0b1626;--color-card-bg:#ffffff;--color-header:#0f2140;--color-submit-btn-bg:#0e7c6b;--color-submit-btn-text:#ffffff;--color-focus-border:#0e7c6b;}"
+        }
+      }
+    },
+    {
+      "id": "8becda0c-ff8c-4f35-87e5-ff2dc870e3c0",
+      "name": "Build Listing Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        450
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Form answers -> the JSON the engine expects. The engine does ALL validation (one set of rules for every caller).\nconst v = (k) => ($json[k] === undefined || $json[k] === null) ? '' : $json[k];\nconst agent = String(v('agent'));\nconst m = agent.match(/\\((AG-\\d{2})\\)/);\nreturn { json: {\n  action: 'new',\n  submission_id: 'form-' + $execution.id,          // idempotency key: one form submission = one execution\n  requested_by: agent.replace(/\\s*\\(AG-\\d{2}\\)/, ''),\n  agent_id: m ? m[1] : '',\n  property_type: v('property_type'),\n  title: v('title'), area: v('area'), city: v('city'),\n  price_php: v('price_php'), monthly_rent_php: v('monthly_rent_php'),\n  bedrooms: v('bedrooms'), floor_area_sqm: v('floor_area_sqm'), lot_area_sqm: v('lot_area_sqm'),\n  pagibig_ok: v('pagibig') === 'Yes',\n  features: String(v('features')),\n  highlights: v('highlights'), photo_url: v('photo_url')\n} };"
+      }
+    },
+    {
+      "id": "ace9f989-efc5-423b-9bce-ced4715e7e53",
+      "name": "Send to Content Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        450
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-INSTANCE.app.n8n.cloud/webhook/lunhaw/listing",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Lunhaw Listing Webhook Secret"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New Listing Form": {
+      "main": [
+        [
+          {
+            "node": "Build Listing Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Listing Payload": {
+      "main": [
+        [
+          {
+            "node": "Send to Content Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}
